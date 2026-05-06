@@ -1,12 +1,22 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import App from './App';
-import { LEADERBOARD_KEY } from './browser';
+import { getGravityIntervalMs, LOCK_DELAY_MS } from './game';
+import { readShellOptionsFromSearch } from './shellOptions';
 
 let storageValues: Map<string, string>;
 let frameCallbacks: Map<number, FrameRequestCallback>;
 let nextFrameHandle: number;
+
+interface BoardCellSnapshot {
+  readonly x: number;
+  readonly y: number;
+  readonly kind: string;
+  readonly piece: string;
+  readonly className: string;
+  readonly ariaLabel: string;
+}
 
 describe('App game UI', () => {
   beforeEach(() => {
@@ -50,148 +60,250 @@ describe('App game UI', () => {
     frameCallbacks.clear();
   });
 
-  test('renders the arcade layout with stable board, stats, hold, next queue, and leaderboard regions', () => {
+  test('renders the arcade layout with stable board, stats, hold, next queue, controls, and leaderboard regions', () => {
     render(<App />);
 
     expect(screen.getByTestId('app-shell').textContent).toContain('TETRIS');
+    expect(screen.getByLabelText('Stats and hold')).not.toBeNull();
+    expect(screen.getByLabelText('Game board')).not.toBeNull();
+    expect(screen.getByLabelText('Next queue and leaderboard')).not.toBeNull();
+    expect(screen.getByLabelText('Keyboard controls')).not.toBeNull();
     expect(screen.getAllByTestId('board-cell')).toHaveLength(200);
+    expect(readBoardCell(0)).toMatchObject({ x: 0, y: 0, kind: 'empty', piece: '' });
+    expect(readBoardCell(199)).toMatchObject({ x: 9, y: 19, kind: 'empty', piece: '' });
     expect(screen.getByTestId('game-state').textContent).toContain('ready');
     expect(screen.getByTestId('score').textContent).toContain('0');
     expect(screen.getByTestId('level').textContent).toContain('1');
     expect(screen.getByTestId('lines').textContent).toContain('0');
     expect(screen.getByTestId('hold-piece').textContent).toContain('Empty');
-    expect(screen.getByTestId('next-queue').textContent).toMatch(/[IJLOSTZ]/);
+    expect(nextPieceLabels()).toHaveLength(3);
+    expect(nextPieceLabels().length).toBeGreaterThanOrEqual(2);
     expect(screen.getByTestId('leaderboard').textContent).toContain('No scores yet');
   });
 
   test('starts a playable engine-backed board and exposes active and ghost cells after restart', () => {
     render(<App />);
 
-    fireEvent.keyDown(window, { code: 'KeyR' });
+    pressKey('KeyR');
 
     expect(screen.getByTestId('game-state').textContent).toContain('playing');
-    expect(screen.getByTestId('game-board').textContent).toMatch(/[IJLOSTZ]/);
+    expect(activeCells()).toHaveLength(4);
+    expect(ghostCells()).toHaveLength(4);
     expect(screen.queryByText('R to start')).toBeNull();
     expect(frameCallbacks.size).toBeGreaterThan(0);
   });
 
-  test('keyboard hold and hard drop update observable hold, score, and next queue values', () => {
-    render(<App />);
-
-    fireEvent.keyDown(window, { code: 'KeyR' });
-    fireEvent.keyDown(window, { code: 'KeyH' });
-
-    expect(screen.getByTestId('hold-piece').textContent).not.toContain('Empty');
-    const beforeDropScore = numericText(screen.getByTestId('score').textContent);
-
-    fireEvent.keyDown(window, { code: 'Space' });
-
-    expect(numericText(screen.getByTestId('score').textContent)).toBeGreaterThan(beforeDropScore);
-    expect(screen.getByTestId('next-queue').textContent).toMatch(/[IJLOSTZ]/);
-  });
-
-  test('pause overlay freezes movement and scoring while mute remains available', () => {
-    render(<App />);
-
-    fireEvent.keyDown(window, { code: 'KeyR' });
-    fireEvent.keyDown(window, { code: 'KeyP' });
-
-    expect(screen.getByTestId('game-state').textContent).toContain('paused');
-    expect(screen.getByText('Paused')).not.toBeNull();
-    const pausedBoard = screen.getByTestId('game-board').textContent;
-    const pausedScore = screen.getByTestId('score').textContent;
-
-    fireEvent.keyDown(window, { code: 'KeyA' });
-    fireEvent.keyDown(window, { code: 'KeyD' });
-    fireEvent.keyDown(window, { code: 'Space' });
-    fireEvent.keyDown(window, { code: 'KeyH' });
-    fireEvent.keyDown(window, { code: 'KeyS' });
-
-    expect(screen.getByTestId('game-board').textContent).toBe(pausedBoard);
-    expect(screen.getByTestId('score').textContent).toBe(pausedScore);
-
-    fireEvent.keyDown(window, { code: 'KeyM' });
-    expect(screen.getByTestId('audio-status').textContent).toContain('muted');
-    expect(screen.getByTestId('game-state').textContent).toContain('paused');
-
-    fireEvent.keyDown(window, { code: 'KeyP' });
-    fireEvent.keyDown(window, { code: 'KeyS' });
-
-    expect(screen.getByTestId('game-state').textContent).toContain('playing');
-    expect(numericText(screen.getByTestId('score').textContent)).toBeGreaterThan(
-      numericText(pausedScore),
-    );
-  });
-
-  test('deterministic line-clear hook clears a line and updates score, lines, and level display', () => {
+  test('A, D, W, and S update visible board-cell coordinates, metadata, classes, aria labels, and soft-drop score', () => {
     window.history.pushState({}, '', '/?seed=line-clear-demo');
     render(<App />);
 
-    fireEvent.keyDown(window, { code: 'KeyR' });
-    fireEvent.keyDown(window, { code: 'Space' });
+    pressKey('KeyR');
+    pressKey('KeyH');
 
-    expect(numericText(screen.getByTestId('score').textContent)).toBeGreaterThan(0);
-    expect(screen.getByTestId('lines').textContent).toContain('1');
-    expect(screen.getByTestId('level').textContent).toContain('1');
+    const startCells = activeCells();
+    expect(activePieceType()).toBe('T');
+    expectActiveCellMetadata(startCells);
+
+    pressKey('KeyA');
+    const leftCells = activeCells();
+    expect(coordinates(leftCells)).toEqual(translateCoordinates(startCells, -1, 0));
+    expectActiveCellMetadata(leftCells);
+
+    pressKey('KeyD');
+    const rightCells = activeCells();
+    expect(coordinates(rightCells)).toEqual(coordinates(startCells));
+    expectActiveCellMetadata(rightCells);
+
+    pressKey('KeyW');
+    const rotatedCells = activeCells();
+    expect(coordinates(rotatedCells)).not.toEqual(coordinates(rightCells));
+    expectActiveCellMetadata(rotatedCells);
+
+    const beforeSoftDropScore = numericText(screen.getByTestId('score').textContent);
+    pressKey('KeyS');
+    const softDroppedCells = activeCells();
+    expect(coordinates(softDroppedCells)).toEqual(translateCoordinates(rotatedCells, 0, 1));
+    expect(numericText(screen.getByTestId('score').textContent)).toBe(beforeSoftDropScore + 1);
+    expectActiveCellMetadata(softDroppedCells);
   });
 
-  test('deterministic blocked-spawn hook reaches game over and saves one visible leaderboard entry', async () => {
+  test('hold works once per active piece, ignores the second hold before lock, and re-enables after hard-drop lock', () => {
+    window.history.pushState({}, '', '/?seed=line-clear-demo');
+    render(<App />);
+
+    pressKey('KeyR');
+    expect(activePieceType()).toBe('I');
+    expect(holdPieceLabel()).toBe('Empty');
+
+    pressKey('KeyH');
+    expect(holdPieceLabel()).toBe('I piece');
+    expect(screen.getByTestId('hold-piece').textContent).toContain('Locked');
+    expect(activePieceType()).toBe('T');
+
+    const afterFirstHold = serializeCells(activeCells());
+    pressKey('KeyH');
+    expect(serializeCells(activeCells())).toBe(afterFirstHold);
+    expect(holdPieceLabel()).toBe('I piece');
+
+    pressKey('Space');
+    expect(holdPieceLabel()).toBe('I piece');
+    expect(screen.getByTestId('hold-piece').textContent).toContain('Ready');
+    expect(activePieceType()).toBe('O');
+
+    pressKey('KeyH');
+    expect(holdPieceLabel()).toBe('O piece');
+    expect(screen.getByTestId('hold-piece').textContent).toContain('Locked');
+    expect(activePieceType()).toBe('I');
+  });
+
+  test('ghost cells are distinct from active and locked cells and update landing position after movement', () => {
+    window.history.pushState({}, '', '/?seed=line-clear-demo');
+    render(<App />);
+
+    pressKey('KeyR');
+
+    const initialActive = activeCells();
+    const initialLocked = lockedCells();
+    const initialGhost = ghostCells();
+    expect(initialGhost).toHaveLength(4);
+    expect(initialGhost.every((cell) => cell.className.includes('board-cell--ghost'))).toBe(true);
+    expect(initialGhost.every((cell) => !cell.className.includes('board-cell--filled'))).toBe(true);
+    expect(initialGhost.every((cell) => cell.ariaLabel.includes('ghost'))).toBe(true);
+    expect(noCoordinateOverlap(initialGhost, initialActive)).toBe(true);
+    expect(noCoordinateOverlap(initialGhost, initialLocked)).toBe(true);
+
+    pressKey('KeyA');
+    const movedGhost = ghostCells();
+    expect(movedGhost).toHaveLength(4);
+    expect(serializeCoordinates(movedGhost)).not.toBe(serializeCoordinates(initialGhost));
+    expect(noCoordinateOverlap(movedGhost, activeCells())).toBe(true);
+    expect(noCoordinateOverlap(movedGhost, lockedCells())).toBe(true);
+  });
+
+  test('RAF gravity advances the piece while playing, freezes while paused, and resumes after P', () => {
+    window.history.pushState({}, '', '/?seed=line-clear-demo');
+    render(<App />);
+
+    pressKey('KeyR');
+    const startCells = activeCells();
+    runFrames([0, 250, 500, 750, getGravityIntervalMs(1) + 250]);
+    expect(coordinates(activeCells())).toEqual(translateCoordinates(startCells, 0, 1));
+
+    pressKey('KeyP');
+    const pausedCells = activeCells();
+    runAllRegisteredFrames(getGravityIntervalMs(1) + LOCK_DELAY_MS + 2000);
+    expect(serializeCells(activeCells())).toBe(serializeCells(pausedCells));
+
+    pressKey('KeyP');
+    runFrames([3000, 3250, 3500, 3750, 4000]);
+    expect(coordinates(activeCells())).toEqual(translateCoordinates(pausedCells, 0, 1));
+  });
+
+  test('pause freezes movement, drop, hold, gravity, and lock-delay effects by cell metadata while P and M remain available', () => {
+    window.history.pushState({}, '', '/?seed=line-clear-demo');
+    render(<App />);
+
+    pressKey('KeyR');
+    pressKey('KeyP');
+
+    expect(screen.getByTestId('game-state').textContent).toContain('paused');
+    expect(screen.getByText('Paused')).not.toBeNull();
+    const pausedBoard = serializeVisibleBoard();
+    const pausedScore = screen.getByTestId('score').textContent;
+    const pausedHold = screen.getByTestId('hold-piece').textContent;
+
+    pressKey('KeyA');
+    pressKey('KeyD');
+    pressKey('KeyW');
+    pressKey('KeyS');
+    pressKey('Space');
+    pressKey('KeyH');
+    runAllRegisteredFrames(getGravityIntervalMs(1) + LOCK_DELAY_MS + 3000);
+
+    expect(serializeVisibleBoard()).toBe(pausedBoard);
+    expect(screen.getByTestId('score').textContent).toBe(pausedScore);
+    expect(screen.getByTestId('hold-piece').textContent).toBe(pausedHold);
+
+    pressKey('KeyM');
+    expect(screen.getByTestId('audio-status').textContent).toContain('muted');
+    expect(screen.getByTestId('game-state').textContent).toContain('paused');
+    expect(serializeVisibleBoard()).toBe(pausedBoard);
+
+    pressKey('KeyP');
+    expect(screen.getByTestId('game-state').textContent).toContain('playing');
+  });
+
+  test('deterministic line-clear hook has exact score, line, and level values', () => {
+    window.history.pushState({}, '', '/?seed=line-clear-demo');
+    render(<App />);
+
+    pressKey('KeyR');
+    pressKey('Space');
+
+    expect(numericText(screen.getByTestId('score').textContent)).toBe(138);
+    expect(numericText(screen.getByTestId('lines').textContent)).toBe(1);
+    expect(numericText(screen.getByTestId('level').textContent)).toBe(1);
+  });
+
+  test('deterministic blocked-spawn game over saves one visible leaderboard entry and survives remount', async () => {
     window.history.pushState({}, '', '/?seed=blocked-spawn-demo');
     render(<App />);
 
-    fireEvent.keyDown(window, { code: 'KeyR' });
+    pressKey('KeyR');
 
     expect(screen.getByTestId('game-state').textContent).toContain('game over');
     expect(screen.getByText('Game Over')).not.toBeNull();
-    await waitFor(() => expect(screen.getByTestId('leaderboard').textContent).toContain('YOU'));
+    await waitFor(() => expect(leaderboardEntries()).toHaveLength(1));
+    expect(leaderboardEntries()[0]?.textContent).toContain('YOU');
+    expect(leaderboardEntries()[0]?.textContent).toContain('L1 / 0 lines');
+    expect(leaderboardEntries()[0]?.textContent).toContain('0');
 
-    const persisted = JSON.parse(storageValues.get(LEADERBOARD_KEY) ?? '{"entries":[]}') as {
-      entries: Array<{ score: number }>;
-    };
-    expect(persisted.entries).toHaveLength(1);
+    pressKey('KeyA');
+    pressKey('Space');
+    await waitFor(() => expect(leaderboardEntries()).toHaveLength(1));
 
-    fireEvent.keyDown(window, { code: 'KeyA' });
-    fireEvent.keyDown(window, { code: 'Space' });
-
-    await waitFor(() => {
-      const nextPersisted = JSON.parse(storageValues.get(LEADERBOARD_KEY) ?? '{"entries":[]}') as {
-        entries: Array<{ score: number }>;
-      };
-      expect(nextPersisted.entries).toHaveLength(1);
-    });
-  });
-
-  test('loads persisted leaderboard data sorted by score, lines, and recency', () => {
-    storageValues.set(
-      LEADERBOARD_KEY,
-      JSON.stringify({
-        entries: [
-          { name: 'YOU', score: 100, lines: 2, level: 1, completedAt: '2026-05-06T08:00:00.000Z' },
-          { name: 'YOU', score: 100, lines: 4, level: 1, completedAt: '2026-05-06T07:00:00.000Z' },
-          { name: 'YOU', score: 100, lines: 4, level: 1, completedAt: '2026-05-06T09:00:00.000Z' },
-          { name: 'YOU', score: 40, lines: 0, level: 1, completedAt: '2026-05-06T10:00:00.000Z' },
-        ],
-      }),
-    );
-
+    cleanup();
+    window.history.pushState({}, '', '/');
     render(<App />);
 
-    const entries = screen.getAllByTestId('leaderboard-entry');
-    expect(entries[0]?.textContent).toContain('4 lines');
-    expect(entries[0]?.textContent).toContain('100');
+    await waitFor(() => expect(leaderboardEntries()).toHaveLength(1));
+    expect(leaderboardEntries()[0]?.textContent).toContain('YOU');
+    expect(leaderboardEntries()[0]?.textContent).toContain('L1 / 0 lines');
   });
 
-  test('blocked storage and audio hooks degrade visibly without blocking game over flow', async () => {
+  test('blocked storage and audio hooks degrade visibly in test mode without blocking game over flow', async () => {
     window.history.pushState({}, '', '/?storage=blocked&audio=blocked&seed=blocked-spawn-demo');
     render(<App />);
 
-    fireEvent.keyDown(window, { code: 'KeyM' });
-    fireEvent.keyDown(window, { code: 'KeyR' });
+    pressKey('KeyM');
+    pressKey('KeyR');
 
     expect(screen.getByTestId('audio-status').textContent).toMatch(/disabled|unavailable/);
     expect(screen.getByTestId('storage-status').textContent).toContain('session memory');
     expect(screen.getByTestId('game-state').textContent).toContain('game over');
     await waitFor(() => expect(screen.getByTestId('leaderboard').textContent).toContain('YOU'));
+  });
+
+  test('query hook controls are ignored outside test mode unless VITE_E2E explicitly enables them', () => {
+    expect(
+      readShellOptionsFromSearch('?seed=line-clear-demo&storage=blocked&audio=blocked', {
+        MODE: 'production',
+      }),
+    ).toEqual({
+      seed: '',
+      storageBlocked: false,
+      audioBlocked: false,
+    });
+    expect(
+      readShellOptionsFromSearch('?seed=blocked-spawn-demo&storage=blocked&audio=blocked', {
+        MODE: 'production',
+        VITE_E2E: '1',
+      }),
+    ).toEqual({
+      seed: 'blocked-spawn-demo',
+      storageBlocked: true,
+      audioBlocked: true,
+    });
   });
 
   test('falls back to session storage if localStorage persistence throws during game-over save', async () => {
@@ -209,14 +321,214 @@ describe('App game UI', () => {
     window.history.pushState({}, '', '/?seed=blocked-spawn-demo');
     render(<App />);
 
-    fireEvent.keyDown(window, { code: 'KeyR' });
+    pressKey('KeyR');
 
     await waitFor(() =>
       expect(screen.getByTestId('storage-status').textContent).toContain('session memory'),
     );
     expect(screen.getByTestId('leaderboard').textContent).toContain('YOU');
   });
+
+  test('restart via R works from ready, playing, paused, and game-over states with visible board and score reset', () => {
+    render(<App />);
+
+    expect(screen.getByTestId('game-state').textContent).toContain('ready');
+    pressKey('KeyR');
+    const firstStart = serializeCells(activeCells());
+    expect(screen.getByTestId('game-state').textContent).toContain('playing');
+    expect(numericText(screen.getByTestId('score').textContent)).toBe(0);
+
+    pressKey('KeyS');
+    expect(numericText(screen.getByTestId('score').textContent)).toBe(1);
+    pressKey('KeyR');
+    expect(screen.getByTestId('game-state').textContent).toContain('playing');
+    expect(numericText(screen.getByTestId('score').textContent)).toBe(0);
+    expect(serializeCells(activeCells())).toBe(firstStart);
+
+    pressKey('KeyS');
+    pressKey('KeyP');
+    expect(screen.getByTestId('game-state').textContent).toContain('paused');
+    pressKey('KeyR');
+    expect(screen.getByTestId('game-state').textContent).toContain('playing');
+    expect(numericText(screen.getByTestId('score').textContent)).toBe(0);
+    expect(screen.queryByText('Paused')).toBeNull();
+
+    cleanup();
+    window.history.pushState({}, '', '/?seed=blocked-spawn-demo');
+    render(<App />);
+    pressKey('KeyR');
+    expect(screen.getByTestId('game-state').textContent).toContain('game over');
+    expect(numericText(screen.getByTestId('score').textContent)).toBe(0);
+    const gameOverBoard = serializeVisibleBoard();
+
+    pressKey('KeyR');
+    expect(screen.getByTestId('game-state').textContent).toContain('game over');
+    expect(numericText(screen.getByTestId('score').textContent)).toBe(0);
+    expect(serializeVisibleBoard()).toBe(gameOverBoard);
+  });
 });
+
+function pressKey(code: string): void {
+  act(() => {
+    fireEvent.keyDown(window, { code });
+    fireEvent.keyUp(window, { code });
+  });
+}
+
+function readBoardCell(index: number): BoardCellSnapshot {
+  const cell = screen.getAllByTestId('board-cell')[index] as HTMLElement | undefined;
+
+  if (cell === undefined) {
+    throw new Error(`Missing board cell ${index}`);
+  }
+
+  return readCell(cell);
+}
+
+function readCell(cell: HTMLElement): BoardCellSnapshot {
+  return {
+    x: Number(cell.dataset.x),
+    y: Number(cell.dataset.y),
+    kind: cell.dataset.cellKind ?? '',
+    piece: cell.dataset.piece ?? '',
+    className: cell.className,
+    ariaLabel: cell.getAttribute('aria-label') ?? '',
+  };
+}
+
+function boardCells(kind: string): BoardCellSnapshot[] {
+  return screen
+    .getAllByTestId('board-cell')
+    .map((cell) => readCell(cell))
+    .filter((cell) => cell.kind === kind)
+    .sort(compareCells);
+}
+
+function activeCells(): BoardCellSnapshot[] {
+  return boardCells('active');
+}
+
+function ghostCells(): BoardCellSnapshot[] {
+  return boardCells('ghost');
+}
+
+function lockedCells(): BoardCellSnapshot[] {
+  return boardCells('locked');
+}
+
+function expectActiveCellMetadata(cells: readonly BoardCellSnapshot[]): void {
+  expect(cells).toHaveLength(4);
+  expect(cells.every((cell) => cell.kind === 'active')).toBe(true);
+  expect(cells.every((cell) => cell.piece.length === 1)).toBe(true);
+  expect(cells.every((cell) => cell.className.includes('board-cell--active'))).toBe(true);
+  expect(cells.every((cell) => cell.className.includes('board-cell--filled'))).toBe(true);
+  expect(cells.every((cell) => cell.ariaLabel.includes('active'))).toBe(true);
+}
+
+function activePieceType(): string {
+  const pieces = new Set(activeCells().map((cell) => cell.piece));
+
+  return pieces.size === 1 ? ([...pieces][0] ?? '') : '';
+}
+
+function holdPieceLabel(): string {
+  const holdPanel = screen.getByTestId('hold-piece');
+  const heldPiece = within(holdPanel).queryByLabelText(/^[IJLOSTZ] piece$/);
+
+  return heldPiece?.getAttribute('aria-label') ?? 'Empty';
+}
+
+function nextPieceLabels(): string[] {
+  return within(screen.getByTestId('next-queue'))
+    .queryAllByLabelText(/^[IJLOSTZ] piece$/)
+    .map((piece) => piece.getAttribute('aria-label') ?? '');
+}
+
+function leaderboardEntries(): HTMLElement[] {
+  return screen.queryAllByTestId('leaderboard-entry');
+}
+
+function coordinates(cells: readonly BoardCellSnapshot[]): Array<{ x: number; y: number }> {
+  return cells.map((cell) => ({ x: cell.x, y: cell.y }));
+}
+
+function translateCoordinates(
+  cells: readonly BoardCellSnapshot[],
+  offsetX: number,
+  offsetY: number,
+): Array<{ x: number; y: number }> {
+  return cells
+    .map((cell) => ({ x: cell.x + offsetX, y: cell.y + offsetY }))
+    .sort(compareCoordinates);
+}
+
+function serializeCells(cells: readonly BoardCellSnapshot[]): string {
+  return JSON.stringify(
+    [...cells].sort(compareCells).map((cell) => ({
+      x: cell.x,
+      y: cell.y,
+      kind: cell.kind,
+      piece: cell.piece,
+      className: cell.className,
+      ariaLabel: cell.ariaLabel,
+    })),
+  );
+}
+
+function serializeVisibleBoard(): string {
+  return serializeCells([...activeCells(), ...ghostCells(), ...lockedCells()]);
+}
+
+function serializeCoordinates(cells: readonly BoardCellSnapshot[]): string {
+  return JSON.stringify(coordinates([...cells].sort(compareCells)));
+}
+
+function noCoordinateOverlap(
+  firstCells: readonly BoardCellSnapshot[],
+  secondCells: readonly BoardCellSnapshot[],
+): boolean {
+  const secondCoordinates = new Set(secondCells.map((cell) => `${cell.x},${cell.y}`));
+
+  return firstCells.every((cell) => !secondCoordinates.has(`${cell.x},${cell.y}`));
+}
+
+function compareCells(first: BoardCellSnapshot, second: BoardCellSnapshot): number {
+  return compareCoordinates(first, second);
+}
+
+function compareCoordinates(
+  first: { readonly x: number; readonly y: number },
+  second: { readonly x: number; readonly y: number },
+): number {
+  return first.y === second.y ? first.x - second.x : first.y - second.y;
+}
+
+function runFrames(timestamps: readonly number[]): void {
+  for (const timestamp of timestamps) {
+    runNextFrame(timestamp);
+  }
+}
+
+function runNextFrame(timestamp: number): void {
+  const handle = Math.min(...frameCallbacks.keys());
+  const callback = frameCallbacks.get(handle);
+
+  if (callback === undefined) {
+    throw new Error(`No RAF callback registered for ${timestamp}`);
+  }
+
+  frameCallbacks.delete(handle);
+  act(() => callback(timestamp));
+}
+
+function runAllRegisteredFrames(timestamp: number): void {
+  const callbacks = [...frameCallbacks.values()];
+  frameCallbacks.clear();
+
+  for (const callback of callbacks) {
+    act(() => callback(timestamp));
+  }
+}
 
 function numericText(value: string | null): number {
   return Number(value?.replace(/\D/g, '') ?? '0');

@@ -26,17 +26,12 @@ import {
   type GameState,
   type TetrominoType,
 } from './game';
+import { readShellOptionsFromSearch, type DemoSeed } from './shellOptions';
 
-type DemoSeed = '' | 'line-clear-demo' | 'blocked-spawn-demo';
 type StorageStatus = 'persistent' | 'session memory';
 type FrameHandle = number;
 type RepeatingAction = Extract<KeyboardAction, 'moveLeft' | 'moveRight' | 'softDrop'>;
-
-interface ShellOptions {
-  readonly seed: DemoSeed;
-  readonly storageBlocked: boolean;
-  readonly audioBlocked: boolean;
-}
+type RenderedCellKind = 'empty' | 'locked' | 'ghost' | 'active';
 
 interface HeldInput {
   readonly action: RepeatingAction;
@@ -47,31 +42,12 @@ interface HeldInput {
 interface RenderedCell {
   readonly type: BoardCell;
   readonly ghost: TetrominoType | null;
+  readonly kind: RenderedCellKind;
 }
 
 const EMPTY_PREVIEW_QUEUE: readonly TetrominoType[] = ['I', 'O', 'T', 'S', 'Z'];
 const FALLBACK_FRAME_MS = 16;
 const MAX_FRAME_DELTA_MS = 250;
-
-function areE2eHooksEnabled(): boolean {
-  return import.meta.env.MODE === 'test' || import.meta.env.VITE_E2E === '1';
-}
-
-function readShellOptions(): ShellOptions {
-  const params = new URLSearchParams(window.location.search);
-  const hooksEnabled = areE2eHooksEnabled();
-  const seed = hooksEnabled ? normalizeDemoSeed(params.get('seed')) : '';
-
-  return {
-    seed,
-    storageBlocked: hooksEnabled && params.get('storage') === 'blocked',
-    audioBlocked: hooksEnabled && params.get('audio') === 'blocked',
-  };
-}
-
-function normalizeDemoSeed(rawSeed: string | null): DemoSeed {
-  return rawSeed === 'line-clear-demo' || rawSeed === 'blocked-spawn-demo' ? rawSeed : '';
-}
 
 function createDemoOptions(seed: DemoSeed): GameOptions {
   if (seed === 'line-clear-demo') {
@@ -150,7 +126,11 @@ function reduceGameCommands(state: GameState, commands: readonly GameCommand[]):
 
 function createRenderedCells(game: GameState): RenderedCell[] {
   const cells: RenderedCell[] = game.board.flatMap((row) =>
-    row.map((type) => ({ type, ghost: null })),
+    row.map((type) => ({
+      type,
+      ghost: null,
+      kind: type === null ? 'empty' : 'locked',
+    })),
   );
 
   if (game.ghost !== null && game.active !== null) {
@@ -159,6 +139,7 @@ function createRenderedCells(game: GameState): RenderedCell[] {
         cells[cell.y * BOARD_WIDTH + cell.x] = {
           type: null,
           ghost: game.ghost.type,
+          kind: 'ghost',
         };
       }
     }
@@ -170,6 +151,7 @@ function createRenderedCells(game: GameState): RenderedCell[] {
         cells[cell.y * BOARD_WIDTH + cell.x] = {
           type: game.active.type,
           ghost: null,
+          kind: 'active',
         };
       }
     }
@@ -188,6 +170,14 @@ function cellClassName(cell: RenderedCell): string {
 
   if (cell.type !== null) {
     classes.push('board-cell--filled');
+  }
+
+  if (cell.kind === 'active') {
+    classes.push('board-cell--active');
+  }
+
+  if (cell.kind === 'locked') {
+    classes.push('board-cell--locked');
   }
 
   if (cell.ghost !== null) {
@@ -219,7 +209,10 @@ function cancelFrame(handle: FrameHandle): void {
 }
 
 export default function App() {
-  const options = useMemo(() => readShellOptions(), []);
+  const options = useMemo(
+    () => readShellOptionsFromSearch(window.location.search, import.meta.env),
+    [],
+  );
   const gameOptions = useMemo(() => createDemoOptions(options.seed), [options.seed]);
   const storageAdapter = useMemo(
     () => createLeaderboardStorageAdapter({ forceMemory: options.storageBlocked }),
@@ -502,17 +495,29 @@ export default function App() {
             role="grid"
             aria-label="10 by 20 board"
           >
-            {renderedCells.map((cell, index) => (
-              <div
-                aria-label={`Board cell ${index + 1} ${cell.type ?? cell.ghost ?? 'empty'}`}
-                className={cellClassName(cell)}
-                data-testid="board-cell"
-                key={index}
-                role="gridcell"
-              >
-                <span className="cell-letter">{cell.type ?? cell.ghost ?? ''}</span>
-              </div>
-            ))}
+            {renderedCells.map((cell, index) => {
+              const x = index % BOARD_WIDTH;
+              const y = Math.floor(index / BOARD_WIDTH);
+              const piece = cell.type ?? cell.ghost ?? '';
+              const spokenPiece = piece || 'empty';
+
+              return (
+                <div
+                  aria-label={`Board cell ${x},${y} ${cell.kind} ${spokenPiece}`}
+                  className={cellClassName(cell)}
+                  data-cell-index={index}
+                  data-cell-kind={cell.kind}
+                  data-piece={piece}
+                  data-testid="board-cell"
+                  data-x={x}
+                  data-y={y}
+                  key={index}
+                  role="gridcell"
+                >
+                  <span className="cell-letter">{piece}</span>
+                </div>
+              );
+            })}
           </div>
           {game.status !== 'playing' ? <BoardOverlay game={game} /> : null}
         </section>
