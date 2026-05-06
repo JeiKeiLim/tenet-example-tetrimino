@@ -24,6 +24,7 @@ import {
   holdPiece,
   isBoardSized,
   lockActivePiece,
+  LOCK_DELAY_MS,
   mergePiece,
   moveActive,
   projectGhostPiece,
@@ -328,9 +329,17 @@ describe('Tetris engine', () => {
     expect(result.finalResult).toEqual({ score: 0, lines: 0, level: 1 });
   });
 
-  test('handles no-op ticks and large gravity ticks that land before all elapsed time is consumed', () => {
+  test('handles no-op ticks without changing the active piece', () => {
     const state = createGame({ pieceSequence: ['O', 'T'] });
     const noOp = tickGame(state, 0);
+
+    expect(noOp.active).toEqual(state.active);
+    expect(noOp.events).toEqual([]);
+  });
+
+  test('applies leftover gravity time to lock delay when landing mid-tick', () => {
+    const state = createGame({ pieceSequence: ['O', 'T'] });
+    const interval = getGravityIntervalMs(state.level);
     const nearFloor = withActivePiece(state, {
       active: {
         type: 'O',
@@ -338,12 +347,20 @@ describe('Tetris engine', () => {
         position: { x: 4, y: 17 },
       },
     });
-    const landed = tickGame(nearFloor, getGravityIntervalMs(1) * 3);
+    const waitingOnLock = tickGame(nearFloor, interval + LOCK_DELAY_MS - 1);
+    const locked = tickGame(nearFloor, interval * 3);
 
-    expect(noOp.active).toEqual(state.active);
-    expect(landed.active?.position.y).toBe(18);
-    expect(landed.lockElapsedMs).toBe(0);
-    expect(landed.status).toBe('playing');
+    expect(waitingOnLock.active).toMatchObject({
+      type: 'O',
+      position: { x: 4, y: 18 },
+    });
+    expect(waitingOnLock.board[18]?.[4]).toBeNull();
+    expect(waitingOnLock.lockElapsedMs).toBe(LOCK_DELAY_MS - 1);
+    expect(waitingOnLock.status).toBe('playing');
+    expect(locked.board[18]?.[4]).toBe('O');
+    expect(locked.board[19]?.[5]).toBe('O');
+    expect(locked.active?.type).toBe('T');
+    expect(locked.events).toContain('lock');
   });
 
   test('keeps lock calls with no active piece as an event-only state update', () => {

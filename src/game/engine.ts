@@ -252,26 +252,7 @@ export function tickGame(state: GameState, deltaMs: number): GameState {
   }
 
   if (isPieceLanded(state.board, state.active)) {
-    const lockElapsedMs = (state.lockElapsedMs ?? 0) + deltaMs;
-
-    if (lockElapsedMs >= LOCK_DELAY_MS) {
-      return lockActivePiece(
-        {
-          ...state,
-          lockElapsedMs,
-          events: [],
-        },
-        [],
-      );
-    }
-
-    return withEvents(
-      {
-        ...state,
-        lockElapsedMs,
-      },
-      [],
-    );
+    return advanceLockDelay(state, state.active, (state.lockElapsedMs ?? 0) + deltaMs);
   }
 
   const interval = getGravityIntervalMs(state.level);
@@ -287,15 +268,17 @@ export function tickGame(state: GameState, deltaMs: number): GameState {
 
     active = candidate;
     gravityElapsedMs -= interval;
-  }
 
-  const lockElapsedMs = isPieceLanded(state.board, active) ? 0 : null;
+    if (isPieceLanded(state.board, active)) {
+      return advanceLockDelay(state, active, gravityElapsedMs);
+    }
+  }
 
   return withGhost({
     ...state,
     active,
     gravityElapsedMs,
-    lockElapsedMs,
+    lockElapsedMs: null,
     events: [],
   });
 }
@@ -453,6 +436,29 @@ function updateActivePiece(
     active,
     lockElapsedMs: isPieceLanded(state.board, active) ? 0 : null,
     events,
+  });
+}
+
+function advanceLockDelay(state: GameState, active: ActivePiece, lockElapsedMs: number): GameState {
+  if (lockElapsedMs >= LOCK_DELAY_MS) {
+    return lockActivePiece(
+      {
+        ...state,
+        active,
+        gravityElapsedMs: 0,
+        lockElapsedMs,
+        events: [],
+      },
+      [],
+    );
+  }
+
+  return withGhost({
+    ...state,
+    active,
+    gravityElapsedMs: 0,
+    lockElapsedMs,
+    events: [],
   });
 }
 
