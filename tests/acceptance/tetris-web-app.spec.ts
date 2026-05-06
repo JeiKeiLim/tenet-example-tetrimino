@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Request } from '@playwright/test';
 
 const cellCount = 200;
 const desktopViewports = [
@@ -27,17 +27,12 @@ interface BoxSnapshot {
   readonly height: number;
 }
 
-async function clearBrowserState(page: import('@playwright/test').Page) {
-  await page.goto('/');
-  await page.evaluate(() => {
-    window.localStorage.clear();
-    window.sessionStorage.clear();
-  });
+interface RequestSnapshot {
+  readonly method: string;
+  readonly reason: string;
+  readonly resourceType: string;
+  readonly url: string;
 }
-
-test.beforeEach(async ({ page }) => {
-  await clearBrowserState(page);
-});
 
 test('fresh load shows the arcade Tetris layout without auth or backend prompt', async ({
   page,
@@ -313,7 +308,7 @@ test('interactive controls expose visible keyboard focus states', async ({ page 
   await expect(audioToggle).toBeFocused();
   await expectVisibleFocus(audioToggle);
 
-  await page.goto('/?seed=blocked-spawn-demo');
+  await gotoKeyboardReadyApp(page, '/?seed=blocked-spawn-demo');
   await page.keyboard.press('R');
   await expect(page.getByTestId('leaderboard-reset')).toBeEnabled();
   await page.getByTestId('leaderboard-reset').focus();
@@ -343,21 +338,121 @@ test('production page does not request remote runtime assets or APIs', async ({
   page,
   baseURL,
 }) => {
-  const remoteRequests: string[] = [];
+  const forbiddenRequests: RequestSnapshot[] = [];
+  const observedRequests: RequestSnapshot[] = [];
   const appOrigin = new URL(baseURL!).origin;
 
   page.on('request', (request) => {
-    const url = new URL(request.url());
+    const snapshot = snapshotRequest(request, appOrigin);
 
-    if ((url.protocol === 'http:' || url.protocol === 'https:') && url.origin !== appOrigin) {
-      remoteRequests.push(request.url());
+    if (snapshot === null) {
+      return;
+    }
+
+    observedRequests.push(snapshot);
+
+    if (snapshot.reason !== 'allowed') {
+      forbiddenRequests.push(snapshot);
     }
   });
 
   await page.goto('/');
   await expect(page.getByTestId('app-shell')).toBeVisible();
-  expect(remoteRequests).toEqual([]);
+
+  expect(
+    observedRequests.some((request) => {
+      const url = new URL(request.url);
+
+      return (
+        request.resourceType === 'document' && url.origin === appOrigin && url.pathname === '/'
+      );
+    }),
+  ).toBe(true);
+  expect(forbiddenRequests).toEqual([]);
 });
+
+async function gotoKeyboardReadyApp(page: Page, url: string): Promise<void> {
+  await page.addInitScript(() => {
+    const state = window as Window & { __tetrisKeyboardReady?: boolean };
+    const addEventListener = window.addEventListener.bind(window);
+
+    window.addEventListener = ((
+      type: string,
+      listener: EventListenerOrEventListenerObject,
+      options?: boolean | AddEventListenerOptions,
+    ) => {
+      if (type === 'keydown') {
+        state.__tetrisKeyboardReady = true;
+      }
+
+      addEventListener(type, listener, options);
+    }) as typeof window.addEventListener;
+  });
+
+  await page.goto(url);
+  await expect(page.getByTestId('app-shell')).toBeVisible();
+  await expect(page.getByTestId('game-state')).toContainText(/ready/i);
+  await page.waitForFunction(
+    () => (window as Window & { __tetrisKeyboardReady?: boolean }).__tetrisKeyboardReady === true,
+  );
+}
+
+function snapshotRequest(request: Request, appOrigin: string): RequestSnapshot | null {
+  const requestUrl = request.url();
+  let url: URL;
+
+  try {
+    url = new URL(requestUrl);
+  } catch {
+    return null;
+  }
+
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return null;
+  }
+
+  const method = request.method();
+  const resourceType = request.resourceType();
+  const baseSnapshot = {
+    method,
+    resourceType,
+    url: requestUrl,
+  };
+
+  if (url.origin !== appOrigin) {
+    return {
+      ...baseSnapshot,
+      reason: 'remote http(s) request',
+    };
+  }
+
+  if (isAllowedProductionBundleRequest(url, method, resourceType)) {
+    return {
+      ...baseSnapshot,
+      reason: 'allowed',
+    };
+  }
+
+  return {
+    ...baseSnapshot,
+    reason: 'same-origin runtime/API/tracking request',
+  };
+}
+
+function isAllowedProductionBundleRequest(url: URL, method: string, resourceType: string): boolean {
+  if (method !== 'GET') {
+    return false;
+  }
+
+  if (resourceType === 'document') {
+    return url.pathname === '/' || url.pathname === '/index.html';
+  }
+
+  return (
+    (resourceType === 'script' || resourceType === 'stylesheet') &&
+    url.pathname.startsWith('/assets/')
+  );
+}
 
 async function occupiedCells(page: Page): Promise<CellSnapshot[]> {
   return page.getByTestId('board-cell').evaluateAll((cells) =>
