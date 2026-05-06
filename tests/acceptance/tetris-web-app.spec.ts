@@ -1,10 +1,14 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const cellCount = 200;
 const desktopViewports = [
   { width: 1366, height: 768 },
   { width: 1440, height: 900 },
   { width: 1920, height: 1080 },
+] as const;
+const collapsedViewports = [
+  { width: 900, height: 760 },
+  { width: 390, height: 844 },
 ] as const;
 
 interface CellSnapshot {
@@ -193,6 +197,11 @@ test('desktop board footprint and side panels stay stable across overlays, scori
     await page.goto('/?seed=line-clear-demo');
 
     const board = await boardBox(page);
+    const leftPanel = await requiredBox(page.getByLabel('Stats and hold'), 'left panel');
+    const rightPanel = await requiredBox(
+      page.getByLabel('Next queue and leaderboard'),
+      'right panel',
+    );
     const score = await page.getByTestId('score').boundingBox();
     const holdPanel = await page.getByTestId('hold-piece').boundingBox();
     const nextPanel = await page.getByTestId('next-queue').boundingBox();
@@ -204,6 +213,10 @@ test('desktop board footprint and side panels stay stable across overlays, scori
     expect(leaderboard).not.toBeNull();
     expect(board.width).toBeGreaterThan(250);
     expect(board.height).toBeGreaterThan(board.width);
+    expectNoBoxOverlap(leftPanel, board, `left panel and board at ${viewport.width}`);
+    expectNoBoxOverlap(rightPanel, board, `right panel and board at ${viewport.width}`);
+    expectNoBoxOverlap(leftPanel, rightPanel, `side panels at ${viewport.width}`);
+    await expectTextContained(page);
     expect(score!.x + score!.width <= board.x || score!.x >= board.x + board.width).toBeTruthy();
     expect(
       holdPanel!.x + holdPanel!.width <= board.x || holdPanel!.x >= board.x + board.width,
@@ -219,22 +232,92 @@ test('desktop board footprint and side panels stay stable across overlays, scori
     await expectStableBox(page, board);
 
     await page.keyboard.press('KeyP');
-    await expect(page.getByText('Paused')).toBeVisible();
+    await expect(page.locator('.board-overlay').getByText('Paused', { exact: true })).toBeVisible();
     await expectStableBox(page, board);
 
     await page.keyboard.press('KeyP');
     await page.keyboard.press('Space');
     await expect.poll(() => metricValue(page, 'score')).toBe(138);
     await expectStableBox(page, board);
+    await expectTextContained(page);
 
     await page.goto('/?seed=blocked-spawn-demo');
     const readyBlockedBox = await boardBox(page);
     await page.keyboard.press('R');
-    await expect(page.getByText('Game Over')).toBeVisible();
+    await expect(
+      page.locator('.board-overlay').getByText('Game Over', { exact: true }),
+    ).toBeVisible();
     await expectStableBox(page, readyBlockedBox);
     await expect(page.getByTestId('leaderboard')).toContainText('YOU');
     await expectStableBox(page, readyBlockedBox);
+    await expectTextContained(page);
   }
+});
+
+test('layout collapses below 980px with board first and no overlapping panels', async ({
+  page,
+}) => {
+  for (const viewport of collapsedViewports) {
+    await page.setViewportSize(viewport);
+    await page.goto('/?seed=line-clear-demo');
+
+    const board = await boardBox(page);
+    const leftPanel = await requiredBox(page.getByLabel('Stats and hold'), 'left panel');
+    const rightPanel = await requiredBox(
+      page.getByLabel('Next queue and leaderboard'),
+      'right panel',
+    );
+    const documentWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+
+    expect(documentWidth).toBeLessThanOrEqual(viewport.width);
+    expect(board.width).toBeGreaterThan(280);
+    expect(board.width).toBeLessThanOrEqual(392);
+    expect(board.y).toBeLessThan(leftPanel.y);
+    expect(board.y).toBeLessThan(rightPanel.y);
+    expectNoBoxOverlap(board, leftPanel, `collapsed board and left panel at ${viewport.width}`);
+    expectNoBoxOverlap(board, rightPanel, `collapsed board and right panel at ${viewport.width}`);
+    expectNoBoxOverlap(leftPanel, rightPanel, `collapsed side panels at ${viewport.width}`);
+    await expectTextContained(page);
+  }
+});
+
+test('side rails do not add an extra card frame around functional panels', async ({ page }) => {
+  await page.goto('/');
+
+  for (const label of ['Stats and hold', 'Next queue and leaderboard']) {
+    const railChrome = await page.getByLabel(label).evaluate((element) => {
+      const style = window.getComputedStyle(element as HTMLElement);
+
+      return {
+        backgroundColor: style.backgroundColor,
+        borderTopWidth: style.borderTopWidth,
+      };
+    });
+
+    expect(railChrome.borderTopWidth).toBe('0px');
+    expect(railChrome.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  }
+
+  await expect(page.locator('.metric').first()).toHaveCSS('background-color', 'rgb(32, 42, 55)');
+  await expect(page.getByTestId('hold-piece')).toHaveCSS('background-color', 'rgb(32, 42, 55)');
+  await expect(page.getByTestId('next-queue')).toHaveCSS('background-color', 'rgb(32, 42, 55)');
+  await expect(page.getByTestId('leaderboard')).toHaveCSS('background-color', 'rgb(32, 42, 55)');
+});
+
+test('interactive controls expose visible keyboard focus states', async ({ page }) => {
+  await page.goto('/');
+  await page.keyboard.press('Tab');
+
+  const audioToggle = page.getByTestId('audio-toggle');
+
+  await expect(audioToggle).toBeFocused();
+  await expectVisibleFocus(audioToggle);
+
+  await page.goto('/?seed=blocked-spawn-demo');
+  await page.keyboard.press('R');
+  await expect(page.getByTestId('leaderboard-reset')).toBeEnabled();
+  await page.getByTestId('leaderboard-reset').focus();
+  await expectVisibleFocus(page.getByTestId('leaderboard-reset'));
 });
 
 test('blocked storage degrades to session leaderboard without crashing', async ({ page }) => {
@@ -256,11 +339,17 @@ test('blocked audio disables sound without blocking gameplay', async ({ page }) 
   await expect(page.getByTestId('game-state')).toContainText(/playing|game over/i);
 });
 
-test('production page does not request remote runtime assets or APIs', async ({ page }) => {
+test('production page does not request remote runtime assets or APIs', async ({
+  page,
+  baseURL,
+}) => {
   const remoteRequests: string[] = [];
+  const appOrigin = new URL(baseURL!).origin;
+
   page.on('request', (request) => {
     const url = new URL(request.url());
-    if (!['127.0.0.1', 'localhost'].includes(url.hostname)) {
+
+    if ((url.protocol === 'http:' || url.protocol === 'https:') && url.origin !== appOrigin) {
       remoteRequests.push(request.url());
     }
   });
@@ -336,6 +425,16 @@ async function boardBox(page: Page): Promise<BoxSnapshot> {
   return box;
 }
 
+async function requiredBox(locator: Locator, name: string): Promise<BoxSnapshot> {
+  const box = await locator.boundingBox();
+
+  if (box === null) {
+    throw new Error(`${name} has no bounding box`);
+  }
+
+  return box;
+}
+
 async function expectStableBox(page: Page, expected: BoxSnapshot): Promise<void> {
   const actual = await boardBox(page);
 
@@ -343,4 +442,70 @@ async function expectStableBox(page: Page, expected: BoxSnapshot): Promise<void>
   expect(Math.abs(actual.y - expected.y)).toBeLessThanOrEqual(1);
   expect(Math.abs(actual.width - expected.width)).toBeLessThanOrEqual(1);
   expect(Math.abs(actual.height - expected.height)).toBeLessThanOrEqual(1);
+}
+
+function expectNoBoxOverlap(first: BoxSnapshot, second: BoxSnapshot, label: string): void {
+  const overlaps =
+    first.x < second.x + second.width - 1 &&
+    first.x + first.width > second.x + 1 &&
+    first.y < second.y + second.height - 1 &&
+    first.y + first.height > second.y + 1;
+
+  expect(overlaps, `${label} should not overlap`).toBe(false);
+}
+
+async function expectTextContained(page: Page): Promise<void> {
+  const overflowing = await page
+    .locator(
+      [
+        '.status-strip span',
+        '.metric',
+        '.metric strong',
+        '.mini-panel',
+        '.controls',
+        '.leaderboard',
+        '.leaderboard li',
+        '.leaderboard li span',
+        '.leaderboard li small',
+        '.leaderboard li strong',
+        '.section-heading',
+        '.icon-button',
+        'kbd',
+        '.public-url',
+        '.board-overlay',
+      ].join(', '),
+    )
+    .evaluateAll((elements) =>
+      elements
+        .map((element) => {
+          const node = element as HTMLElement;
+          const text = node.innerText.trim();
+
+          return {
+            className: node.className,
+            clientWidth: node.clientWidth,
+            scrollWidth: node.scrollWidth,
+            text: text.length > 80 ? `${text.slice(0, 80)}...` : text,
+          };
+        })
+        .filter((snapshot) => snapshot.text && snapshot.scrollWidth > snapshot.clientWidth + 1),
+    );
+
+  expect(overflowing).toEqual([]);
+}
+
+async function expectVisibleFocus(locator: Locator): Promise<void> {
+  const focusStyle = await locator.evaluate((element) => {
+    const style = window.getComputedStyle(element as HTMLElement);
+
+    return {
+      boxShadow: style.boxShadow,
+      outlineStyle: style.outlineStyle,
+      outlineWidth: Number.parseFloat(style.outlineWidth),
+    };
+  });
+
+  expect(focusStyle.boxShadow).not.toBe('none');
+  expect(focusStyle.outlineStyle).not.toBe('none');
+  expect(focusStyle.outlineWidth).toBeGreaterThanOrEqual(2);
 }

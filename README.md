@@ -1,60 +1,70 @@
 # Tetris Web App
 
-A frontend-only Tetris web app scaffold built with Vite, React, and TypeScript.
+A frontend-only, keyboard-first Tetris app built with Vite, React, and TypeScript. It runs entirely in the browser with generated Web Audio sounds and a local top-10 leaderboard.
 
-## Setup
+## Install
 
 ```sh
 npm install
-npm run dev
 ```
 
-The default dev server binds to `127.0.0.1:5173`.
+Node.js must satisfy `^20.19.0 || >=22.12.0`; npm `11.12.1` is the pinned package manager version for this project.
 
-## Scripts
+## Development
 
 ```sh
 npm run dev
+```
+
+By default the dev server binds to `127.0.0.1:5173`.
+
+Custom host, port, and public URL example:
+
+```sh
+HOST=0.0.0.0 PORT=8080 PUBLIC_APP_URL=https://tetris.example.com npm run dev
+```
+
+Reverse-proxy or custom external HMR port example:
+
+```sh
+HOST=127.0.0.1 PORT=5174 HMR_CLIENT_PORT=443 PUBLIC_APP_URL=https://tetris.local npm run dev
+```
+
+## Build And Preview
+
+```sh
 npm run build
 npm run preview
+```
+
+`npm run build` runs TypeScript type-checking and writes the production bundle to `dist/`. `npm run preview` serves that bundle and defaults to `127.0.0.1:4173` unless `PORT` is set.
+
+Production preview on a custom domain/port:
+
+```sh
+HOST=0.0.0.0 PORT=8443 PUBLIC_APP_URL=https://tetris.example.com:8443 npm run preview
+```
+
+Vite uses `strictPort: true`, so it fails instead of silently switching ports. `PUBLIC_APP_URL` is used to derive explicit `allowedHosts`; the config does not use wildcard host allowance.
+
+## Test
+
+```sh
 npm run lint
 npm run format:check
 npm run typecheck
 npm run test
 npm run test:coverage
+npm run build
 npm run test:e2e
 ```
 
-`npm run build` type-checks first, then writes production assets to `dist/`.
-
-## Runtime Configuration
-
-The Vite dev and preview servers read these environment variables:
-
-- `HOST`: bind host. Defaults to `127.0.0.1`.
-- `PORT`: bind port. Defaults to `5173` for dev and `4173` for preview.
-- `PUBLIC_APP_URL`: optional custom-domain URL used to derive explicit Vite
-  `allowedHosts` entries.
-- `HMR_CLIENT_PORT`: optional browser-facing HMR client port for reverse-proxy setups.
-
-Examples:
+Playwright serves the production Vite bundle for acceptance tests. To test a specific bind address or port:
 
 ```sh
-HOST=0.0.0.0 PORT=8080 PUBLIC_APP_URL=https://tetris.example.com npm run dev
-HOST=0.0.0.0 PORT=8443 PUBLIC_APP_URL=https://tetris.example.com:8443 npm run preview
-HOST=127.0.0.1 PORT=5174 HMR_CLIENT_PORT=443 PUBLIC_APP_URL=https://tetris.local npm run dev
+HOST=127.0.0.1 PORT=5173 npm run test:e2e
 ```
 
-Vite is configured with `strictPort: true`, so it fails instead of silently moving
-to another port. The config never uses `allowedHosts: true`; it keeps local hosts
-explicit and adds the hostname from `PUBLIC_APP_URL` when provided.
+## Runtime Notes
 
-`PUBLIC_APP_URL` is mirrored into `import.meta.env.VITE_PUBLIC_APP_URL` for
-display/debug use only. Do not place secrets in any `VITE_*` value because those
-values are bundled into the browser app.
-
-## Current Scope
-
-This scaffold intentionally renders a minimal arcade shell rather than full
-gameplay. Later implementation slices own the deterministic Tetris engine,
-storage adapter, generated audio, and full Playwright acceptance behavior.
+The app has no backend, auth, analytics, remote fonts, or remote runtime assets. Scores are stored in origin-scoped `localStorage`; if storage is unavailable, the app falls back to a session-only in-memory leaderboard. `PUBLIC_APP_URL` is mirrored into `import.meta.env.VITE_PUBLIC_APP_URL` for display/debug use only, so do not put secrets in any `VITE_*` value.

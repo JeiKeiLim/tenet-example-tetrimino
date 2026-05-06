@@ -496,7 +496,7 @@ export default function App() {
       </header>
 
       <section className="game-layout" aria-label="Tetris app shell">
-        <aside className="panel panel--left" aria-label="Stats and hold">
+        <aside className="side-stack side-stack--left" aria-label="Stats and hold">
           <Metric testId="score" label="Score" value={game.score} />
           <Metric testId="high-score" label="Best" value={highScore?.score ?? 0} />
           <Metric testId="level" label="Level" value={game.level} />
@@ -544,7 +544,7 @@ export default function App() {
           {game.status !== 'playing' ? <BoardOverlay game={game} /> : null}
         </section>
 
-        <aside className="panel panel--right" aria-label="Next queue and leaderboard">
+        <aside className="side-stack side-stack--right" aria-label="Next queue and leaderboard">
           <section className="mini-panel" data-testid="next-queue" aria-label="Next queue">
             <div className="section-heading">
               <span>Next</span>
