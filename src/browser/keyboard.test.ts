@@ -10,6 +10,12 @@ import {
 } from './keyboard';
 
 describe('keyboard adapter', () => {
+  test('exports exact repeat timing constants from the browser input contract', () => {
+    expect(HORIZONTAL_DAS_MS).toBe(140);
+    expect(HORIZONTAL_REPEAT_MS).toBe(55);
+    expect(SOFT_DROP_REPEAT_MS).toBe(50);
+  });
+
   test.each([
     ['KeyA', 'a', 'moveLeft'],
     ['KeyD', 'd', 'moveRight'],
@@ -35,8 +41,8 @@ describe('keyboard adapter', () => {
 
   test('exposes DAS and repeat timing for held horizontal and soft-drop input', () => {
     expect(getKeyboardRepeatTiming('moveLeft')).toEqual({
-      initialDelayMs: HORIZONTAL_DAS_MS,
-      repeatMs: HORIZONTAL_REPEAT_MS,
+      initialDelayMs: 140,
+      repeatMs: 55,
     });
     expect(getKeyboardRepeatTiming('moveRight')).toEqual({
       initialDelayMs: 140,
@@ -44,7 +50,7 @@ describe('keyboard adapter', () => {
     });
     expect(getKeyboardRepeatTiming('softDrop')).toEqual({
       initialDelayMs: 0,
-      repeatMs: SOFT_DROP_REPEAT_MS,
+      repeatMs: 50,
     });
     expect(getKeyboardRepeatTiming('hardDrop')).toBeNull();
   });

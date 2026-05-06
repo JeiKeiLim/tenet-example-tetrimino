@@ -1,15 +1,45 @@
 import { describe, expect, test, vi } from 'vitest';
 
+import type { EngineEventName } from '../game';
 import { createGeneratedAudioAdapter } from './audio';
 
 describe('generated audio adapter', () => {
-  test('marks audio unavailable when Web Audio is unavailable and play remains non-throwing', async () => {
-    const adapter = createGeneratedAudioAdapter({ forceUnavailable: true });
+  test('marks audio unavailable when the browser exposes no Web Audio constructor', async () => {
+    const restoreAudioConstructors = replaceWindowAudioConstructors(undefined, undefined);
 
-    await expect(adapter.play('move')).resolves.toBeUndefined();
-    adapter.setMuted(true);
+    try {
+      const adapter = createGeneratedAudioAdapter();
 
-    expect(adapter.getStatus()).toBe('unavailable');
+      await expect(adapter.play('move')).resolves.toBeUndefined();
+      adapter.setMuted(true);
+
+      expect(adapter.getStatus()).toBe('unavailable');
+    } finally {
+      restoreAudioConstructors();
+    }
+  });
+
+  test('marks audio unavailable when AudioContext construction fails without throwing to callers', async () => {
+    class ThrowingAudioContext {
+      constructor() {
+        throw new Error('audio blocked');
+      }
+    }
+
+    const restoreAudioConstructors = replaceWindowAudioConstructors(
+      ThrowingAudioContext as unknown as typeof AudioContext,
+      undefined,
+    );
+
+    try {
+      const adapter = createGeneratedAudioAdapter();
+
+      await expect(adapter.play('move')).resolves.toBeUndefined();
+
+      expect(['unavailable', 'disabled']).toContain(adapter.getStatus());
+    } finally {
+      restoreAudioConstructors();
+    }
   });
 
   test('disables audio when resuming a suspended context fails without throwing to callers', async () => {
@@ -60,6 +90,35 @@ describe('generated audio adapter', () => {
     expect(adapter.getStatus()).toBe('ready');
   });
 
+  test.each([
+    'move',
+    'rotate',
+    'hold',
+    'softDrop',
+    'hardDrop',
+    'lineClear',
+    'tetris',
+    'levelUp',
+    'pause',
+    'resume',
+    'gameOver',
+  ] satisfies readonly EngineEventName[])(
+    'attempts generated playback for %s when unmuted and available',
+    async (eventName) => {
+      const audio = createRunningAudioContext();
+      const adapter = createGeneratedAudioAdapter({ audioContextFactory: () => audio.context });
+
+      adapter.setMuted(false);
+      await adapter.play(eventName);
+
+      expect(audio.createGain).toHaveBeenCalledTimes(1);
+      expect(audio.createOscillator).toHaveBeenCalledTimes(1);
+      expect(audio.oscillatorStart).toHaveBeenCalledWith(2);
+      expect(audio.oscillatorStop).toHaveBeenCalledTimes(1);
+      expect(adapter.getStatus()).toBe('ready');
+    },
+  );
+
   test('skips events without tone mappings and disables closed contexts gracefully', async () => {
     const audio = createRunningAudioContext();
     const adapter = createGeneratedAudioAdapter({ audioContextFactory: () => audio.context });
@@ -96,6 +155,50 @@ describe('generated audio adapter', () => {
     expect(adapter.getStatus()).toBe('disabled');
   });
 });
+
+type AudioWindow = Window &
+  typeof globalThis & {
+    webkitAudioContext?: typeof AudioContext;
+  };
+
+function replaceWindowAudioConstructors(
+  audioContext: typeof AudioContext | undefined,
+  webkitAudioContext: typeof AudioContext | undefined,
+): () => void {
+  const audioWindow = window as AudioWindow;
+  const audioContextDescriptor = Object.getOwnPropertyDescriptor(audioWindow, 'AudioContext');
+  const webkitAudioContextDescriptor = Object.getOwnPropertyDescriptor(
+    audioWindow,
+    'webkitAudioContext',
+  );
+
+  Object.defineProperty(audioWindow, 'AudioContext', {
+    configurable: true,
+    value: audioContext,
+  });
+  Object.defineProperty(audioWindow, 'webkitAudioContext', {
+    configurable: true,
+    value: webkitAudioContext,
+  });
+
+  return () => {
+    restoreWindowProperty(audioWindow, 'AudioContext', audioContextDescriptor);
+    restoreWindowProperty(audioWindow, 'webkitAudioContext', webkitAudioContextDescriptor);
+  };
+}
+
+function restoreWindowProperty(
+  audioWindow: AudioWindow,
+  key: 'AudioContext' | 'webkitAudioContext',
+  descriptor: PropertyDescriptor | undefined,
+): void {
+  if (descriptor === undefined) {
+    Reflect.deleteProperty(audioWindow, key);
+    return;
+  }
+
+  Object.defineProperty(audioWindow, key, descriptor);
+}
 
 function createRunningAudioContext() {
   const frequencySet = vi.fn<(value: number, startTime: number) => AudioParam>();
