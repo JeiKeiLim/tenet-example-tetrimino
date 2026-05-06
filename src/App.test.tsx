@@ -233,7 +233,7 @@ describe('App game UI', () => {
     expect(screen.getByTestId('game-state').textContent).toContain('playing');
   });
 
-  test('pause freezes a landed piece through elapsed RAF time and resumes lock-delay simulation', () => {
+  test('pause freezes landed-piece lock delay and only spends resumed unpaused time', () => {
     window.history.pushState({}, '', '/?seed=line-clear-demo');
     render(<App />);
 
@@ -242,16 +242,35 @@ describe('App game UI', () => {
     expect(landedCells.some((cell) => cell.y === BOARD_HEIGHT - 1)).toBe(true);
     expect(ghostCells()).toHaveLength(0);
 
+    const unpausedLockDelayBeforePauseMs = LOCK_DELAY_MS - 5;
+    const remainingUnpausedLockDelayMs = LOCK_DELAY_MS - unpausedLockDelayBeforePauseMs;
+    const lockDelayStartedAtMs = 10_000;
+
+    runFrames([
+      lockDelayStartedAtMs,
+      lockDelayStartedAtMs + 250,
+      lockDelayStartedAtMs + unpausedLockDelayBeforePauseMs,
+    ]);
+
+    const lockDelayActive = serializeCells(activeCells());
+    const lockDelayLocked = serializeCells(lockedCells());
+    const lockDelayBoard = serializeVisibleBoard();
+    const lockDelayScore = screen.getByTestId('score').textContent;
+
+    expect(lockDelayActive).toBe(serializeCells(landedCells));
+    expect(screen.getByTestId('game-state').textContent).toContain('playing');
+
     const callbacksRegisteredBeforePause = registeredFrameCallbacks();
     expect(callbacksRegisteredBeforePause.length).toBeGreaterThan(0);
 
     pressKey('KeyP');
     expect(screen.getByTestId('game-state').textContent).toContain('paused');
-    const pausedBoard = serializeVisibleBoard();
-    const pausedScore = screen.getByTestId('score').textContent;
     const pausedStatus = screen.getByTestId('game-state').textContent;
-    const pausedActive = serializeCells(activeCells());
-    const pausedLocked = serializeCells(lockedCells());
+
+    expect(serializeVisibleBoard()).toBe(lockDelayBoard);
+    expect(screen.getByTestId('score').textContent).toBe(lockDelayScore);
+    expect(serializeCells(activeCells())).toBe(lockDelayActive);
+    expect(serializeCells(lockedCells())).toBe(lockDelayLocked);
 
     runFrameCallbacks(
       callbacksRegisteredBeforePause,
@@ -260,19 +279,33 @@ describe('App game UI', () => {
     runAllRegisteredFrames(getGravityIntervalMs(1) + LOCK_DELAY_MS + 101_000);
 
     expect(screen.getByTestId('game-state').textContent).toBe(pausedStatus);
-    expect(screen.getByTestId('score').textContent).toBe(pausedScore);
-    expect(serializeVisibleBoard()).toBe(pausedBoard);
-    expect(serializeCells(activeCells())).toBe(pausedActive);
-    expect(serializeCells(lockedCells())).toBe(pausedLocked);
+    expect(screen.getByTestId('score').textContent).toBe(lockDelayScore);
+    expect(serializeVisibleBoard()).toBe(lockDelayBoard);
+    expect(serializeCells(activeCells())).toBe(lockDelayActive);
+    expect(serializeCells(lockedCells())).toBe(lockDelayLocked);
 
     pressKey('KeyP');
     expect(screen.getByTestId('game-state').textContent).toContain('playing');
-    runFrames([200_000, 200_250, 200_500]);
+
+    const resumedAtMs = 200_000;
+
+    runNextFrame(resumedAtMs);
+    expect(serializeCells(activeCells())).toBe(lockDelayActive);
+    expect(serializeCells(lockedCells())).toBe(lockDelayLocked);
+
+    runNextFrame(resumedAtMs + remainingUnpausedLockDelayMs - 1);
+    expect(screen.getByTestId('game-state').textContent).toContain('playing');
+    expect(screen.getByTestId('score').textContent).toBe(lockDelayScore);
+    expect(serializeVisibleBoard()).toBe(lockDelayBoard);
+    expect(serializeCells(activeCells())).toBe(lockDelayActive);
+    expect(serializeCells(lockedCells())).toBe(lockDelayLocked);
+
+    runNextFrame(resumedAtMs + remainingUnpausedLockDelayMs);
 
     expect(screen.getByTestId('game-state').textContent).toContain('playing');
-    expect(serializeVisibleBoard()).not.toBe(pausedBoard);
+    expect(serializeVisibleBoard()).not.toBe(lockDelayBoard);
     expect(numericText(screen.getByTestId('score').textContent)).toBeGreaterThan(
-      numericText(pausedScore),
+      numericText(lockDelayScore),
     );
     expect(activePieceType()).toBe('T');
   });
