@@ -58,7 +58,7 @@ export function createPlaywrightConfig(env: NodeJS.ProcessEnv = process.env): Pl
       command: PREVIEW_COMMAND,
       env: runtime.webServerEnv,
       url: runtime.baseURL,
-      reuseExistingServer: !env.CI,
+      reuseExistingServer: false,
       timeout: 120_000,
     },
     projects: [
