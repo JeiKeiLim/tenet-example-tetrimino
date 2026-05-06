@@ -1,0 +1,14 @@
+node_modules
+dist
+coverage
+test-results
+playwright-report
+package-lock.json
+.agents
+.claude
+.codex
+.tenet
+.mcp.json
+opencode.json
+tenet-delivery-mode-gate-handoff.md
+tests/acceptance
