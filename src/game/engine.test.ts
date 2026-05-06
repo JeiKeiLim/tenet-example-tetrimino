@@ -360,7 +360,93 @@ describe('Tetris engine', () => {
     expect(locked.board[18]?.[4]).toBe('O');
     expect(locked.board[19]?.[5]).toBe('O');
     expect(locked.active?.type).toBe('T');
+    expect(locked.active?.position.y).toBe(1);
+    expect(locked.gravityElapsedMs).toBe(interval * 3 - interval - LOCK_DELAY_MS - interval);
     expect(locked.events).toContain('lock');
+  });
+
+  test('preserves post-lock remainder so one large tick matches sliced ticks', () => {
+    const state = createGame({ pieceSequence: ['O', 'T', 'I'] });
+    const interval = getGravityIntervalMs(state.level);
+    const nearFloor = withActivePiece(state, {
+      active: {
+        type: 'O',
+        rotation: '0',
+        position: { x: 4, y: 17 },
+      },
+    });
+
+    const largeTick = tickGame(nearFloor, 2400);
+    const slicedTicks = tickBySlices(nearFloor, [interval, LOCK_DELAY_MS, 1100]);
+
+    expect(stateWithoutEvents(largeTick)).toEqual(stateWithoutEvents(slicedTicks));
+    expect(largeTick.board[18]?.[4]).toBe('O');
+    expect(largeTick.board[19]?.[5]).toBe('O');
+    expect(largeTick.active).toMatchObject({
+      type: 'T',
+      position: { x: 3, y: 1 },
+    });
+    expect(largeTick.gravityElapsedMs).toBe(300);
+    expect(largeTick.lockElapsedMs).toBeNull();
+    expect(largeTick.events).toContain('lock');
+  });
+
+  test('uses post-clear level timing when leftover time advances the spawned piece', () => {
+    const state = {
+      ...createGame({ pieceSequence: ['O', 'T', 'I'] }),
+      lines: 9,
+      level: 1,
+    };
+    const interval = getGravityIntervalMs(state.level);
+    const nextLevelInterval = getGravityIntervalMs(2);
+    const nearFloor = withActivePiece(state, {
+      board: boardWithNearlyFullRows([19], [4, 5]),
+      active: {
+        type: 'O',
+        rotation: '0',
+        position: { x: 4, y: 17 },
+      },
+    });
+
+    const largeTick = tickGame(nearFloor, 2400);
+    const slicedTicks = tickBySlices(nearFloor, [interval, LOCK_DELAY_MS, 1100]);
+
+    expect(stateWithoutEvents(largeTick)).toEqual(stateWithoutEvents(slicedTicks));
+    expect(largeTick.lines).toBe(10);
+    expect(largeTick.level).toBe(2);
+    expect(largeTick.score).toBe(100);
+    expect(largeTick.board[19]?.[4]).toBe('O');
+    expect(largeTick.board[19]?.[5]).toBe('O');
+    expect(largeTick.active).toMatchObject({
+      type: 'T',
+      position: { x: 3, y: 1 },
+    });
+    expect(largeTick.gravityElapsedMs).toBe(1100 - nextLevelInterval);
+    expect(largeTick.events).toEqual(expect.arrayContaining(['lock', 'lineClear', 'levelUp']));
+  });
+
+  test('stops consuming post-lock remainder after blocked spawn ends the game', () => {
+    const state = createGame({ pieceSequence: ['O', 'T', 'I'] });
+    const interval = getGravityIntervalMs(state.level);
+    const nearFloor = withActivePiece(state, {
+      board: createBoardWithCells([{ x: 4, y: 0, type: 'Z' }]),
+      active: {
+        type: 'O',
+        rotation: '0',
+        position: { x: 4, y: 17 },
+      },
+    });
+
+    const largeTick = tickGame(nearFloor, 2400);
+    const slicedTicks = tickBySlices(nearFloor, [interval, LOCK_DELAY_MS, 1100]);
+
+    expect(stateWithoutEvents(largeTick)).toEqual(stateWithoutEvents(slicedTicks));
+    expect(largeTick.status).toBe('game over');
+    expect(largeTick.active).toBeNull();
+    expect(largeTick.board[18]?.[4]).toBe('O');
+    expect(largeTick.board[19]?.[5]).toBe('O');
+    expect(largeTick.finalResult).toEqual({ score: 0, lines: 0, level: 1 });
+    expect(largeTick.events).toEqual(expect.arrayContaining(['lock', 'gameOver']));
   });
 
   test('keeps lock calls with no active piece as an event-only state update', () => {
@@ -405,6 +491,30 @@ function fullBoard(type: TetrominoType = 'Z'): Board {
       Array.from({ length: BOARD_WIDTH }, (_, x) => ({ x, y, type })),
     ).flat(),
   );
+}
+
+function tickBySlices(state: GameState, slices: readonly number[]): GameState {
+  return slices.reduce((nextState, deltaMs) => tickGame(nextState, deltaMs), state);
+}
+
+function stateWithoutEvents(state: GameState): Omit<GameState, 'events'> {
+  return {
+    board: state.board,
+    active: state.active,
+    ghost: state.ghost,
+    hold: state.hold,
+    holdAvailable: state.holdAvailable,
+    queue: state.queue,
+    randomizer: state.randomizer,
+    score: state.score,
+    lines: state.lines,
+    level: state.level,
+    gravityElapsedMs: state.gravityElapsedMs,
+    lockElapsedMs: state.lockElapsedMs,
+    status: state.status,
+    finalResult: state.finalResult,
+    nextQueueSize: state.nextQueueSize,
+  };
 }
 
 function withActivePiece(

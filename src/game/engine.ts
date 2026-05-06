@@ -251,36 +251,7 @@ export function tickGame(state: GameState, deltaMs: number): GameState {
     return withEvents(state, []);
   }
 
-  if (isPieceLanded(state.board, state.active)) {
-    return advanceLockDelay(state, state.active, (state.lockElapsedMs ?? 0) + deltaMs);
-  }
-
-  const interval = getGravityIntervalMs(state.level);
-  let gravityElapsedMs = state.gravityElapsedMs + deltaMs;
-  let active = state.active;
-
-  while (gravityElapsedMs >= interval) {
-    const candidate = translatePiece(active, { x: 0, y: 1 });
-
-    if (!canPlacePiece(state.board, candidate)) {
-      break;
-    }
-
-    active = candidate;
-    gravityElapsedMs -= interval;
-
-    if (isPieceLanded(state.board, active)) {
-      return advanceLockDelay(state, active, gravityElapsedMs);
-    }
-  }
-
-  return withGhost({
-    ...state,
-    active,
-    gravityElapsedMs,
-    lockElapsedMs: null,
-    events: [],
-  });
+  return advancePlayingTime(withEvents(state, []), deltaMs);
 }
 
 export function pauseGame(state: GameState): GameState {
@@ -439,34 +410,75 @@ function updateActivePiece(
   });
 }
 
-function advanceLockDelay(state: GameState, active: ActivePiece, lockElapsedMs: number): GameState {
-  if (lockElapsedMs >= LOCK_DELAY_MS) {
-    return lockActivePiece(
-      {
-        ...state,
-        active,
-        gravityElapsedMs: 0,
-        lockElapsedMs,
-        events: [],
-      },
-      [],
-    );
-  }
-
-  return withGhost({
-    ...state,
-    active,
-    gravityElapsedMs: 0,
-    lockElapsedMs,
-    events: [],
-  });
-}
-
 function withGhost(state: GameState): GameState {
   return {
     ...state,
     ghost: state.active === null ? null : projectGhostPiece(state.board, state.active),
   };
+}
+
+function advancePlayingTime(state: GameState, deltaMs: number): GameState {
+  let remainingMs = deltaMs;
+  let nextState = state;
+  let events: EngineEventName[] = [];
+
+  while (remainingMs > 0 && nextState.status === 'playing' && nextState.active !== null) {
+    const active = nextState.active;
+
+    if (isPieceLanded(nextState.board, active)) {
+      const lockElapsedMs = nextState.lockElapsedMs ?? 0;
+      const lockRemainingMs = Math.max(0, LOCK_DELAY_MS - lockElapsedMs);
+
+      if (remainingMs < lockRemainingMs) {
+        return withGhost({
+          ...nextState,
+          gravityElapsedMs: 0,
+          lockElapsedMs: lockElapsedMs + remainingMs,
+          events,
+        });
+      }
+
+      remainingMs -= lockRemainingMs;
+      nextState = lockActivePiece(
+        {
+          ...nextState,
+          active,
+          gravityElapsedMs: 0,
+          lockElapsedMs: LOCK_DELAY_MS,
+          events,
+        },
+        events,
+      );
+      events = [...nextState.events];
+      continue;
+    }
+
+    const interval = getGravityIntervalMs(nextState.level);
+    const gravityRemainingMs = Math.max(0, interval - nextState.gravityElapsedMs);
+
+    if (remainingMs < gravityRemainingMs) {
+      return withGhost({
+        ...nextState,
+        gravityElapsedMs: nextState.gravityElapsedMs + remainingMs,
+        lockElapsedMs: null,
+        events,
+      });
+    }
+
+    remainingMs -= gravityRemainingMs;
+
+    const candidate = translatePiece(active, { x: 0, y: 1 });
+
+    nextState = withGhost({
+      ...nextState,
+      active: candidate,
+      gravityElapsedMs: 0,
+      lockElapsedMs: isPieceLanded(nextState.board, candidate) ? 0 : null,
+      events,
+    });
+  }
+
+  return withEvents(nextState, events);
 }
 
 function finishGame(state: GameState, events: readonly EngineEventName[]): GameState {
