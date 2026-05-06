@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import App from './App';
-import { getGravityIntervalMs, LOCK_DELAY_MS } from './game';
+import { BOARD_HEIGHT, getGravityIntervalMs, LOCK_DELAY_MS } from './game';
 import { readShellOptionsFromSearch } from './shellOptions';
 
 let storageValues: Map<string, string>;
@@ -199,7 +199,7 @@ describe('App game UI', () => {
     expect(coordinates(activeCells())).toEqual(translateCoordinates(pausedCells, 0, 1));
   });
 
-  test('pause freezes movement, drop, hold, gravity, and lock-delay effects by cell metadata while P and M remain available', () => {
+  test('pause freezes movement, drop, hold, and gravity effects by cell metadata while P and M remain available', () => {
     window.history.pushState({}, '', '/?seed=line-clear-demo');
     render(<App />);
 
@@ -231,6 +231,50 @@ describe('App game UI', () => {
 
     pressKey('KeyP');
     expect(screen.getByTestId('game-state').textContent).toContain('playing');
+  });
+
+  test('pause freezes a landed piece through elapsed RAF time and resumes lock-delay simulation', () => {
+    window.history.pushState({}, '', '/?seed=line-clear-demo');
+    render(<App />);
+
+    pressKey('KeyR');
+    const landedCells = softDropUntilActiveStops();
+    expect(landedCells.some((cell) => cell.y === BOARD_HEIGHT - 1)).toBe(true);
+    expect(ghostCells()).toHaveLength(0);
+
+    const callbacksRegisteredBeforePause = registeredFrameCallbacks();
+    expect(callbacksRegisteredBeforePause.length).toBeGreaterThan(0);
+
+    pressKey('KeyP');
+    expect(screen.getByTestId('game-state').textContent).toContain('paused');
+    const pausedBoard = serializeVisibleBoard();
+    const pausedScore = screen.getByTestId('score').textContent;
+    const pausedStatus = screen.getByTestId('game-state').textContent;
+    const pausedActive = serializeCells(activeCells());
+    const pausedLocked = serializeCells(lockedCells());
+
+    runFrameCallbacks(
+      callbacksRegisteredBeforePause,
+      getGravityIntervalMs(1) + LOCK_DELAY_MS + 100_000,
+    );
+    runAllRegisteredFrames(getGravityIntervalMs(1) + LOCK_DELAY_MS + 101_000);
+
+    expect(screen.getByTestId('game-state').textContent).toBe(pausedStatus);
+    expect(screen.getByTestId('score').textContent).toBe(pausedScore);
+    expect(serializeVisibleBoard()).toBe(pausedBoard);
+    expect(serializeCells(activeCells())).toBe(pausedActive);
+    expect(serializeCells(lockedCells())).toBe(pausedLocked);
+
+    pressKey('KeyP');
+    expect(screen.getByTestId('game-state').textContent).toContain('playing');
+    runFrames([200_000, 200_250, 200_500]);
+
+    expect(screen.getByTestId('game-state').textContent).toContain('playing');
+    expect(serializeVisibleBoard()).not.toBe(pausedBoard);
+    expect(numericText(screen.getByTestId('score').textContent)).toBeGreaterThan(
+      numericText(pausedScore),
+    );
+    expect(activePieceType()).toBe('T');
   });
 
   test('deterministic line-clear hook has exact score, line, and level values', () => {
@@ -353,18 +397,23 @@ describe('App game UI', () => {
     expect(numericText(screen.getByTestId('score').textContent)).toBe(0);
     expect(screen.queryByText('Paused')).toBeNull();
 
-    cleanup();
-    window.history.pushState({}, '', '/?seed=blocked-spawn-demo');
-    render(<App />);
-    pressKey('KeyR');
+    hardDropUntilGameOver();
     expect(screen.getByTestId('game-state').textContent).toContain('game over');
-    expect(numericText(screen.getByTestId('score').textContent)).toBe(0);
+    expect(numericText(screen.getByTestId('score').textContent)).toBeGreaterThan(0);
+    expect(activeCells()).toHaveLength(0);
+    expect(lockedCells().length).toBeGreaterThan(0);
     const gameOverBoard = serializeVisibleBoard();
+    const gameOverScore = screen.getByTestId('score').textContent;
 
     pressKey('KeyR');
-    expect(screen.getByTestId('game-state').textContent).toContain('game over');
+    expect(screen.getByTestId('game-state').textContent).toContain('playing');
     expect(numericText(screen.getByTestId('score').textContent)).toBe(0);
-    expect(serializeVisibleBoard()).toBe(gameOverBoard);
+    expect(screen.getByTestId('score').textContent).not.toBe(gameOverScore);
+    expect(activeCells()).toHaveLength(4);
+    expect(lockedCells()).toHaveLength(0);
+    expect(serializeCells(activeCells())).toBe(firstStart);
+    expect(serializeVisibleBoard()).not.toBe(gameOverBoard);
+    expect(screen.queryByText('Game Over')).toBeNull();
   });
 });
 
@@ -509,6 +558,10 @@ function runFrames(timestamps: readonly number[]): void {
   }
 }
 
+function registeredFrameCallbacks(): FrameRequestCallback[] {
+  return [...frameCallbacks.values()];
+}
+
 function runNextFrame(timestamp: number): void {
   const handle = Math.min(...frameCallbacks.keys());
   const callback = frameCallbacks.get(handle);
@@ -525,9 +578,42 @@ function runAllRegisteredFrames(timestamp: number): void {
   const callbacks = [...frameCallbacks.values()];
   frameCallbacks.clear();
 
+  runFrameCallbacks(callbacks, timestamp);
+}
+
+function runFrameCallbacks(callbacks: readonly FrameRequestCallback[], timestamp: number): void {
   for (const callback of callbacks) {
     act(() => callback(timestamp));
   }
+}
+
+function softDropUntilActiveStops(maxDrops = BOARD_HEIGHT + 4): BoardCellSnapshot[] {
+  let previousCells = serializeCells(activeCells());
+
+  for (let dropIndex = 0; dropIndex < maxDrops; dropIndex += 1) {
+    pressKey('KeyS');
+    const nextCells = serializeCells(activeCells());
+
+    if (nextCells === previousCells) {
+      return activeCells();
+    }
+
+    previousCells = nextCells;
+  }
+
+  throw new Error('Active piece did not reach a landed lock-delay state');
+}
+
+function hardDropUntilGameOver(maxDrops = 250): void {
+  for (let dropIndex = 0; dropIndex < maxDrops; dropIndex += 1) {
+    if (screen.getByTestId('game-state').textContent?.includes('game over')) {
+      return;
+    }
+
+    pressKey('Space');
+  }
+
+  throw new Error('Hard drops did not reach game over');
 }
 
 function numericText(value: string | null): number {
