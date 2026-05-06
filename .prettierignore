@@ -11,4 +11,3 @@ package-lock.json
 .mcp.json
 opencode.json
 tenet-delivery-mode-gate-handoff.md
-tests/acceptance

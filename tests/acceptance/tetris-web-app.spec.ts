@@ -14,7 +14,9 @@ test.beforeEach(async ({ page }) => {
   await clearBrowserState(page);
 });
 
-test('fresh load shows the arcade Tetris layout without auth or backend prompt', async ({ page }) => {
+test('fresh load shows the arcade Tetris layout without auth or backend prompt', async ({
+  page,
+}) => {
   await page.goto('/');
 
   await expect(page.getByTestId('app-shell')).toBeVisible();
@@ -29,7 +31,9 @@ test('fresh load shows the arcade Tetris layout without auth or backend prompt',
   await expect(page.getByText(/sign in|log in|password|token/i)).toHaveCount(0);
 });
 
-test('keyboard play moves, rotates, hard drops, and holds without scrolling the page', async ({ page }) => {
+test('keyboard play moves, rotates, hard drops, and holds without scrolling the page', async ({
+  page,
+}) => {
   await page.goto('/');
   await page.keyboard.press('R');
 
@@ -82,8 +86,12 @@ test('seeded line clear updates score, lines, and level-visible values', async (
 
   await page.keyboard.press('Space');
 
-  await expect.poll(async () => Number((await page.getByTestId('score').innerText()).replace(/\D/g, ''))).toBeGreaterThan(initialScore);
-  await expect.poll(async () => Number((await page.getByTestId('lines').innerText()).replace(/\D/g, ''))).toBeGreaterThan(initialLines);
+  await expect
+    .poll(async () => Number((await page.getByTestId('score').innerText()).replace(/\D/g, '')))
+    .toBeGreaterThan(initialScore);
+  await expect
+    .poll(async () => Number((await page.getByTestId('lines').innerText()).replace(/\D/g, '')))
+    .toBeGreaterThan(initialLines);
   await expect(page.getByTestId('level')).toContainText(/\d+/);
 });
 
@@ -94,19 +102,39 @@ test('game over saves a top-10 local leaderboard entry and survives reload', asy
   await expect(page.getByTestId('game-state')).toContainText(/game over/i);
   await expect(page.getByTestId('leaderboard')).toContainText('YOU');
 
-  const firstScore = await page.getByTestId('leaderboard').locator('[data-testid="leaderboard-entry"]').first().innerText();
+  const firstScore = await page
+    .getByTestId('leaderboard')
+    .locator('[data-testid="leaderboard-entry"]')
+    .first()
+    .innerText();
   await page.reload();
 
-  await expect(page.getByTestId('leaderboard').locator('[data-testid="leaderboard-entry"]').first()).toContainText(firstScore.replace(/\s+/g, ' ').trim().split(' ').at(-1) ?? '');
+  await expect(
+    page.getByTestId('leaderboard').locator('[data-testid="leaderboard-entry"]').first(),
+  ).toContainText(firstScore.replace(/\s+/g, ' ').trim().split(' ').at(-1) ?? '');
 });
 
-test('configured host and port are used by the running acceptance server', async ({ page, baseURL }) => {
+test('configured host and port are used by the running acceptance server', async ({
+  page,
+  baseURL,
+}) => {
   await page.goto('/');
   const url = new URL(baseURL!);
 
   expect(url.hostname).toBe(process.env.HOST ?? '127.0.0.1');
   expect(url.port).toBe(process.env.PORT ?? '5173');
   await expect(page.getByTestId('app-shell')).toBeVisible();
+});
+
+test('acceptance server serves the production Vite bundle', async ({ request, baseURL }) => {
+  const response = await request.get(baseURL!);
+  const html = await response.text();
+
+  expect(response.status()).toBe(200);
+  expect(html).toContain('type="module" crossorigin');
+  expect(html).toContain('/assets/');
+  expect(html).not.toContain('/@vite/client');
+  expect(html).not.toContain('/src/main.tsx');
 });
 
 test('desktop viewports do not overlap board, panels, or text', async ({ page }) => {
@@ -128,7 +156,9 @@ test('desktop viewports do not overlap board, panels, or text', async ({ page })
     expect(board!.width).toBeGreaterThan(250);
     expect(board!.height).toBeGreaterThan(board!.width);
     expect(score!.x + score!.width <= board!.x || score!.x >= board!.x + board!.width).toBeTruthy();
-    expect(leaderboard!.x >= board!.x + board!.width || leaderboard!.x + leaderboard!.width <= board!.x).toBeTruthy();
+    expect(
+      leaderboard!.x >= board!.x + board!.width || leaderboard!.x + leaderboard!.width <= board!.x,
+    ).toBeTruthy();
   }
 });
 
