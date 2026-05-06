@@ -55,6 +55,17 @@ test('fresh load shows the arcade Tetris layout without auth or backend prompt',
   await expect(page.getByText(/sign in|log in|password|token/i)).toHaveCount(0);
 });
 
+test('restart key starts gameplay immediately after production navigation settles', async ({
+  page,
+}) => {
+  await page.goto('/?seed=line-clear-demo');
+  await page.keyboard.press('R');
+
+  await expect(page.getByTestId('game-state')).toContainText(/playing/i);
+  await expect(page.locator('.board-overlay')).toHaveCount(0);
+  await expect.poll(() => cellsByKind(page, 'active').then((cells) => cells.length)).toBe(4);
+});
+
 test('keyboard play moves, rotates, hard drops, and holds without scrolling the page', async ({
   page,
 }) => {
@@ -93,7 +104,7 @@ test('pause freezes gameplay until resumed and mute toggles independently', asyn
 
   await expect(page.getByTestId('game-state')).toContainText(/paused/i);
   const pausedBoard = await occupiedCells(page);
-  const pausedScore = await page.getByTestId('score').innerText();
+  const pausedScore = await metricValue(page, 'score');
 
   await page.keyboard.press('KeyA');
   await page.keyboard.press('KeyD');
@@ -103,7 +114,7 @@ test('pause freezes gameplay until resumed and mute toggles independently', asyn
   await page.keyboard.press('KeyH');
   await page.waitForTimeout(700);
 
-  await expect(page.getByTestId('score')).toHaveText(pausedScore);
+  await expect.poll(() => metricValue(page, 'score')).toBe(pausedScore);
   expect(await occupiedCells(page)).toEqual(pausedBoard);
 
   await page.keyboard.press('KeyM');

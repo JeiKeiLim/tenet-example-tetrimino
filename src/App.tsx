@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Trash2, Volume2, VolumeX } from 'lucide-react';
 
 import {
@@ -376,7 +376,7 @@ export default function App() {
     setHighScore(nextState.highScore);
   }, [game.finalResult, game.status, storageAdapter]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const input = mapKeyboardEvent(event);
 
