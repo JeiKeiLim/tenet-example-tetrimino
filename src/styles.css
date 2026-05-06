@@ -140,15 +140,54 @@ h1 {
   gap: 12px;
 }
 
-.mini-panel strong {
+.mini-piece {
   display: grid;
-  place-items: center;
-  min-height: 72px;
+  grid-template-columns: repeat(4, 18px);
+  grid-template-rows: repeat(4, 18px);
+  place-content: center;
+  gap: 3px;
+  min-height: 96px;
   border-radius: 4px;
   background: #0f131a;
-  color: #2ed3e6;
-  font-size: 28px;
-  font-weight: 900;
+}
+
+.mini-piece--empty {
+  place-items: center;
+  color: #9ba9bc;
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.mini-cell {
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid rgb(52 66 85 / 55%);
+  border-radius: 3px;
+  background: #101722;
+  color: transparent;
+  font-size: 1px;
+  line-height: 1;
+  overflow: hidden;
+}
+
+.mini-cell--filled {
+  border-color: var(--piece-color);
+  background: var(--piece-color);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--piece-color) 30%, transparent);
+}
+
+.next-stack {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.next-stack .mini-piece {
+  min-height: 82px;
+  grid-template-columns: repeat(4, 14px);
+  grid-template-rows: repeat(4, 14px);
 }
 
 .board-wrap {
@@ -171,6 +210,7 @@ h1 {
 }
 
 .board-cell {
+  position: relative;
   min-width: 0;
   min-height: 0;
   border: 1px solid rgb(52 66 85 / 60%);
@@ -178,14 +218,56 @@ h1 {
   background: #101722;
 }
 
-.board-cell--floor {
-  background: #202a37;
+.board-cell--filled {
+  border-color: var(--piece-color);
+  background: var(--piece-color);
+  box-shadow:
+    inset 0 -5px 0 rgb(0 0 0 / 16%),
+    0 0 14px color-mix(in srgb, var(--piece-color) 34%, transparent);
 }
 
-.board-cell--piece-i {
-  border-color: #2ed3e6;
-  background: #2ed3e6;
-  box-shadow: 0 0 14px rgb(46 211 230 / 34%);
+.board-cell--ghost {
+  border-color: var(--piece-color);
+  background: color-mix(in srgb, var(--piece-color) 12%, #101722);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--piece-color) 70%, transparent);
+}
+
+.cell-letter {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.piece-i {
+  --piece-color: #2ed3e6;
+}
+
+.piece-o {
+  --piece-color: #f5cf45;
+}
+
+.piece-t {
+  --piece-color: #b971ff;
+}
+
+.piece-s {
+  --piece-color: #58d37d;
+}
+
+.piece-z {
+  --piece-color: #f15f5f;
+}
+
+.piece-j {
+  --piece-color: #5186f7;
+}
+
+.piece-l {
+  --piece-color: #f7953c;
 }
 
 .board-overlay {
@@ -251,9 +333,13 @@ kbd {
 
 .control-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(38px, 1fr));
+  grid-template-columns: repeat(3, minmax(48px, 1fr));
   gap: 8px;
   margin-top: 12px;
+}
+
+.control-grid kbd:nth-child(5) {
+  grid-column: span 2;
 }
 
 .leaderboard {

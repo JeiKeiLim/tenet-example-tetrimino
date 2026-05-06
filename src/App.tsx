@@ -1,43 +1,226 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   createGeneratedAudioAdapter,
   createLeaderboardStorageAdapter,
+  getKeyboardRepeatTiming,
   mapKeyboardEvent,
   type GeneratedAudioStatus,
+  type KeyboardAction,
   type LeaderboardEntry,
   type StorageMode,
 } from './browser';
+import {
+  BOARD_HEIGHT,
+  BOARD_WIDTH,
+  createBoardWithCells,
+  createGame,
+  createReadyGame,
+  getPieceCells,
+  getTetromino,
+  reduceGame,
+  type BoardCell,
+  type EngineEventName,
+  type GameCommand,
+  type GameOptions,
+  type GameState,
+  type TetrominoType,
+} from './game';
 
-const BOARD_COLUMNS = 10;
-const BOARD_ROWS = 20;
-const BOARD_CELLS = BOARD_COLUMNS * BOARD_ROWS;
-
-type GameStatus = 'ready' | 'playing' | 'paused' | 'game over';
+type DemoSeed = '' | 'line-clear-demo' | 'blocked-spawn-demo';
 type StorageStatus = 'persistent' | 'session memory';
+type FrameHandle = number;
+type RepeatingAction = Extract<KeyboardAction, 'moveLeft' | 'moveRight' | 'softDrop'>;
 
 interface ShellOptions {
-  seed: string;
-  storageBlocked: boolean;
-  audioBlocked: boolean;
+  readonly seed: DemoSeed;
+  readonly storageBlocked: boolean;
+  readonly audioBlocked: boolean;
+}
+
+interface HeldInput {
+  readonly action: RepeatingAction;
+  nextAtMs: number;
+  readonly repeatMs: number;
+}
+
+interface RenderedCell {
+  readonly type: BoardCell;
+  readonly ghost: TetrominoType | null;
+}
+
+const EMPTY_PREVIEW_QUEUE: readonly TetrominoType[] = ['I', 'O', 'T', 'S', 'Z'];
+const FALLBACK_FRAME_MS = 16;
+const MAX_FRAME_DELTA_MS = 250;
+
+function areE2eHooksEnabled(): boolean {
+  return import.meta.env.MODE === 'test' || import.meta.env.VITE_E2E === '1';
 }
 
 function readShellOptions(): ShellOptions {
   const params = new URLSearchParams(window.location.search);
+  const hooksEnabled = areE2eHooksEnabled();
+  const seed = hooksEnabled ? normalizeDemoSeed(params.get('seed')) : '';
 
   return {
-    seed: params.get('seed') ?? '',
-    storageBlocked: params.get('storage') === 'blocked',
-    audioBlocked: params.get('audio') === 'blocked',
+    seed,
+    storageBlocked: hooksEnabled && params.get('storage') === 'blocked',
+    audioBlocked: hooksEnabled && params.get('audio') === 'blocked',
   };
+}
+
+function normalizeDemoSeed(rawSeed: string | null): DemoSeed {
+  return rawSeed === 'line-clear-demo' || rawSeed === 'blocked-spawn-demo' ? rawSeed : '';
+}
+
+function createDemoOptions(seed: DemoSeed): GameOptions {
+  if (seed === 'line-clear-demo') {
+    return {
+      board: createBoardWithCells(
+        Array.from({ length: BOARD_WIDTH }, (_, x) => ({ x, y: BOARD_HEIGHT - 1 }))
+          .filter((cell) => ![3, 4, 5, 6].includes(cell.x))
+          .map((cell) => ({ ...cell, type: 'Z' as const })),
+      ),
+      pieceSequence: ['I', 'T', 'O', 'L', 'J', 'S', 'Z'],
+      seed,
+    };
+  }
+
+  if (seed === 'blocked-spawn-demo') {
+    return {
+      board: createBoardWithCells([{ x: 4, y: 0, type: 'Z' }]),
+      pieceSequence: ['T', 'I', 'O', 'L', 'J', 'S', 'Z'],
+      seed,
+    };
+  }
+
+  return { seed: 'arcade' };
 }
 
 function formatStorageMode(mode: StorageMode): StorageStatus {
   return mode === 'persistent' ? 'persistent' : 'session memory';
 }
 
+function formatStatus(status: GameState['status']): string {
+  return status === 'game over' ? 'game over' : status;
+}
+
+function statusTitle(status: GameState['status']): string {
+  if (status === 'game over') {
+    return 'Game Over';
+  }
+
+  return status[0]?.toUpperCase() + status.slice(1);
+}
+
+function gameCommandForAction(action: KeyboardAction): GameCommand | null {
+  switch (action) {
+    case 'moveLeft':
+      return { type: 'moveLeft' };
+    case 'moveRight':
+      return { type: 'moveRight' };
+    case 'softDrop':
+      return { type: 'softDrop' };
+    case 'rotateClockwise':
+      return { type: 'rotateClockwise' };
+    case 'hardDrop':
+      return { type: 'hardDrop' };
+    case 'hold':
+      return { type: 'hold' };
+    default:
+      return null;
+  }
+}
+
+function isRepeatingAction(action: KeyboardAction): action is RepeatingAction {
+  return action === 'moveLeft' || action === 'moveRight' || action === 'softDrop';
+}
+
+function reduceGameCommands(state: GameState, commands: readonly GameCommand[]): GameState {
+  let nextState = state;
+  const events: EngineEventName[] = [];
+
+  for (const command of commands) {
+    nextState = reduceGame(nextState, command);
+    events.push(...nextState.events);
+  }
+
+  return events.length > 0 ? { ...nextState, events } : nextState;
+}
+
+function createRenderedCells(game: GameState): RenderedCell[] {
+  const cells: RenderedCell[] = game.board.flatMap((row) =>
+    row.map((type) => ({ type, ghost: null })),
+  );
+
+  if (game.ghost !== null && game.active !== null) {
+    for (const cell of getPieceCells(game.ghost)) {
+      if (isVisibleCell(cell.x, cell.y) && cells[cell.y * BOARD_WIDTH + cell.x]?.type === null) {
+        cells[cell.y * BOARD_WIDTH + cell.x] = {
+          type: null,
+          ghost: game.ghost.type,
+        };
+      }
+    }
+  }
+
+  if (game.active !== null) {
+    for (const cell of getPieceCells(game.active)) {
+      if (isVisibleCell(cell.x, cell.y)) {
+        cells[cell.y * BOARD_WIDTH + cell.x] = {
+          type: game.active.type,
+          ghost: null,
+        };
+      }
+    }
+  }
+
+  return cells;
+}
+
+function isVisibleCell(x: number, y: number): boolean {
+  return x >= 0 && x < BOARD_WIDTH && y >= 0 && y < BOARD_HEIGHT;
+}
+
+function cellClassName(cell: RenderedCell): string {
+  const classes = ['board-cell'];
+  const piece = cell.type ?? cell.ghost;
+
+  if (cell.type !== null) {
+    classes.push('board-cell--filled');
+  }
+
+  if (cell.ghost !== null) {
+    classes.push('board-cell--ghost');
+  }
+
+  if (piece !== null) {
+    classes.push(`piece-${piece.toLowerCase()}`);
+  }
+
+  return classes.join(' ');
+}
+
+function requestFrame(callback: FrameRequestCallback): FrameHandle {
+  if (typeof window.requestAnimationFrame === 'function') {
+    return window.requestAnimationFrame(callback);
+  }
+
+  return window.setTimeout(() => callback(window.performance.now()), FALLBACK_FRAME_MS);
+}
+
+function cancelFrame(handle: FrameHandle): void {
+  if (typeof window.cancelAnimationFrame === 'function') {
+    window.cancelAnimationFrame(handle);
+    return;
+  }
+
+  window.clearTimeout(handle);
+}
+
 export default function App() {
   const options = useMemo(() => readShellOptions(), []);
+  const gameOptions = useMemo(() => createDemoOptions(options.seed), [options.seed]);
   const storageAdapter = useMemo(
     () => createLeaderboardStorageAdapter({ forceMemory: options.storageBlocked }),
     [options.storageBlocked],
@@ -47,11 +230,8 @@ export default function App() {
     [options.audioBlocked],
   );
   const initialLeaderboardState = useMemo(() => storageAdapter.loadLeaderboard(), [storageAdapter]);
-  const [gameStatus, setGameStatus] = useState<GameStatus>('ready');
-  const [score, setScore] = useState(0);
-  const [lines, setLines] = useState(0);
-  const [level, setLevel] = useState(1);
-  const [holdPiece, setHoldPiece] = useState('None');
+  const initialGame = useMemo(() => createReadyGame(gameOptions), [gameOptions]);
+  const [game, setGame] = useState<GameState>(initialGame);
   const [audioStatus, setAudioStatus] = useState<GeneratedAudioStatus>(() =>
     audioAdapter.getStatus(),
   );
@@ -61,66 +241,126 @@ export default function App() {
   const [leaderboard, setLeaderboard] = useState<readonly LeaderboardEntry[]>(
     initialLeaderboardState.entries,
   );
-
+  const gameRef = useRef(game);
+  const heldInputsRef = useRef(new Map<string, HeldInput>());
+  const lastFrameAtRef = useRef<number | null>(null);
+  const savedFinalResultRef = useRef(false);
+  const playedEventsForStateRef = useRef<GameState | null>(null);
   const publicAppUrl = import.meta.env.VITE_PUBLIC_APP_URL;
+
+  const updateGame = useCallback((updater: (current: GameState) => GameState) => {
+    setGame((current) => {
+      const next = updater(current);
+      gameRef.current = next;
+      return next;
+    });
+  }, []);
 
   const syncAudioStatus = useCallback(() => {
     setAudioStatus(audioAdapter.getStatus());
   }, [audioAdapter]);
 
   const playAudio = useCallback(
-    (eventName: Parameters<typeof audioAdapter.play>[0]) => {
+    (eventName: EngineEventName) => {
       const updateStatus = () => setAudioStatus(audioAdapter.getStatus());
 
       void audioAdapter.play(eventName).then(updateStatus, updateStatus);
-      syncAudioStatus();
     },
-    [audioAdapter, syncAudioStatus],
+    [audioAdapter],
   );
 
-  const saveResult = useCallback(
-    (result: { score: number; lines: number; level: number }) => {
-      const nextState = storageAdapter.saveFinishedGame(result);
-      setStorageStatus(formatStorageMode(nextState.mode));
-      setLeaderboard(nextState.entries);
+  const applyCommands = useCallback(
+    (commands: readonly GameCommand[]) => {
+      if (commands.length === 0) {
+        return;
+      }
+
+      updateGame((current) => reduceGameCommands(current, commands));
     },
-    [storageAdapter],
+    [updateGame],
   );
 
-  const restart = useCallback(() => {
-    setScore(0);
-    setLines(0);
-    setLevel(1);
-    setHoldPiece('None');
+  const restartGame = useCallback(() => {
+    heldInputsRef.current.clear();
+    savedFinalResultRef.current = false;
+    lastFrameAtRef.current = null;
+    updateGame(() => createGame(gameOptions));
+  }, [gameOptions, updateGame]);
 
-    if (options.seed === 'blocked-spawn-demo') {
-      const result = { score: 40, lines: 0, level: 1 };
-      setScore(result.score);
-      setGameStatus('game over');
-      saveResult(result);
-      playAudio('gameOver');
+  const togglePause = useCallback(() => {
+    heldInputsRef.current.clear();
+    updateGame((current) => {
+      if (current.status === 'playing') {
+        lastFrameAtRef.current = null;
+        return reduceGame(current, { type: 'pause' });
+      }
+
+      if (current.status === 'paused') {
+        lastFrameAtRef.current = null;
+        return reduceGame(current, { type: 'resume' });
+      }
+
+      return current;
+    });
+  }, [updateGame]);
+
+  const toggleMute = useCallback(() => {
+    audioAdapter.setMuted(audioAdapter.getStatus() !== 'muted');
+    syncAudioStatus();
+  }, [audioAdapter, syncAudioStatus]);
+
+  const collectHeldInputCommands = useCallback((timestamp: number): GameCommand[] => {
+    const commands: GameCommand[] = [];
+
+    for (const heldInput of heldInputsRef.current.values()) {
+      if (timestamp < heldInput.nextAtMs) {
+        continue;
+      }
+
+      const repeatCount = Math.min(
+        4,
+        Math.floor((timestamp - heldInput.nextAtMs) / heldInput.repeatMs) + 1,
+      );
+      heldInput.nextAtMs += repeatCount * heldInput.repeatMs;
+
+      for (let index = 0; index < repeatCount; index += 1) {
+        const command = gameCommandForAction(heldInput.action);
+
+        if (command !== null) {
+          commands.push(command);
+        }
+      }
+    }
+
+    return commands;
+  }, []);
+
+  useEffect(() => {
+    gameRef.current = game;
+  }, [game]);
+
+  useEffect(() => {
+    if (playedEventsForStateRef.current === game) {
       return;
     }
 
-    setGameStatus('playing');
-    playAudio('resume');
-  }, [options.seed, playAudio, saveResult]);
+    playedEventsForStateRef.current = game;
 
-  const hardDrop = useCallback(() => {
-    if (options.seed === 'line-clear-demo') {
-      setScore((currentScore) => currentScore + 100);
-      setLines((currentLines) => {
-        const nextLines = currentLines + 1;
-        setLevel(Math.floor(nextLines / 10) + 1);
-        return nextLines;
-      });
-      playAudio('lineClear');
+    for (const eventName of game.events) {
+      playAudio(eventName);
+    }
+  }, [game, playAudio]);
+
+  useEffect(() => {
+    if (game.status !== 'game over' || game.finalResult === null || savedFinalResultRef.current) {
       return;
     }
 
-    setScore((currentScore) => currentScore + 24);
-    playAudio('hardDrop');
-  }, [options.seed, playAudio]);
+    savedFinalResultRef.current = true;
+    const nextState = storageAdapter.saveFinishedGame(game.finalResult);
+    setStorageStatus(formatStorageMode(nextState.mode));
+    setLeaderboard(nextState.entries);
+  }, [game.finalResult, game.status, storageAdapter]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -135,84 +375,97 @@ export default function App() {
       }
 
       if (input.action === 'toggleMute') {
-        audioAdapter.setMuted(audioAdapter.getStatus() !== 'muted');
-        syncAudioStatus();
-        return;
-      }
-
-      if (input.action === 'restart') {
-        restart();
+        toggleMute();
         return;
       }
 
       if (input.action === 'togglePause') {
-        setGameStatus((currentStatus) => {
-          if (currentStatus === 'playing') {
-            playAudio('pause');
-            return 'paused';
-          }
-
-          if (currentStatus === 'paused') {
-            playAudio('resume');
-            return 'playing';
-          }
-
-          return currentStatus;
-        });
+        togglePause();
         return;
       }
 
-      if (gameStatus !== 'playing') {
+      if (input.action === 'restart') {
+        restartGame();
         return;
       }
 
-      if (input.action === 'moveLeft' || input.action === 'moveRight') {
-        playAudio('move');
+      if (gameRef.current.status !== 'playing') {
+        return;
       }
 
-      if (input.action === 'rotateClockwise') {
-        playAudio('rotate');
+      const command = gameCommandForAction(input.action);
+
+      if (command === null) {
+        return;
       }
 
-      if (input.action === 'hold') {
-        setHoldPiece('T');
-        playAudio('hold');
+      if (isRepeatingAction(input.action)) {
+        const timing = getKeyboardRepeatTiming(input.action);
+
+        if (timing !== null && !heldInputsRef.current.has(event.code)) {
+          heldInputsRef.current.set(event.code, {
+            action: input.action,
+            nextAtMs: window.performance.now() + Math.max(timing.initialDelayMs, timing.repeatMs),
+            repeatMs: timing.repeatMs,
+          });
+        }
       }
 
-      if (input.action === 'hardDrop') {
-        hardDrop();
-      }
-
-      if (input.action === 'softDrop') {
-        setScore((currentScore) => currentScore + 1);
-        playAudio('softDrop');
+      if (!event.repeat) {
+        applyCommands([command]);
       }
     };
 
+    const onKeyUp = (event: KeyboardEvent) => {
+      heldInputsRef.current.delete(event.code);
+    };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [audioAdapter, gameStatus, hardDrop, playAudio, restart, syncAudioStatus]);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [applyCommands, restartGame, toggleMute, togglePause]);
 
-  const boardCells = Array.from({ length: BOARD_CELLS }, (_, index) => {
-    const isSeededFloor =
-      options.seed === 'line-clear-demo' && index >= BOARD_CELLS - BOARD_COLUMNS;
-    const isGuidePiece = gameStatus !== 'ready' && [4, 14, 24, 34].includes(index);
+  useEffect(() => {
+    if (game.status !== 'playing') {
+      lastFrameAtRef.current = null;
+      return undefined;
+    }
 
-    return (
-      <div
-        aria-label={`Board cell ${index + 1}`}
-        className={[
-          'board-cell',
-          isSeededFloor ? 'board-cell--floor' : '',
-          isGuidePiece ? 'board-cell--piece-i' : '',
-        ]
-          .filter(Boolean)
-          .join(' ')}
-        data-testid="board-cell"
-        key={index}
-      />
-    );
-  });
+    let frameHandle: FrameHandle | null = null;
+
+    const frame = (timestamp: number) => {
+      if (gameRef.current.status !== 'playing') {
+        lastFrameAtRef.current = null;
+        return;
+      }
+
+      const lastFrameAt = lastFrameAtRef.current ?? timestamp;
+      const deltaMs = Math.min(Math.max(0, timestamp - lastFrameAt), MAX_FRAME_DELTA_MS);
+      lastFrameAtRef.current = timestamp;
+      const commands = collectHeldInputCommands(timestamp);
+
+      if (deltaMs > 0) {
+        commands.push({ type: 'tick', deltaMs });
+      }
+
+      applyCommands(commands);
+      frameHandle = requestFrame(frame);
+    };
+
+    frameHandle = requestFrame(frame);
+
+    return () => {
+      if (frameHandle !== null) {
+        cancelFrame(frameHandle);
+      }
+    };
+  }, [applyCommands, collectHeldInputCommands, game.status]);
+
+  const renderedCells = useMemo(() => createRenderedCells(game), [game]);
+  const nextQueue = game.queue.length > 0 ? game.queue.slice(0, 5) : EMPTY_PREVIEW_QUEUE;
 
   return (
     <main className="app-shell" data-testid="app-shell">
@@ -222,7 +475,7 @@ export default function App() {
           <h1>TETRIS</h1>
         </div>
         <div className="status-strip" aria-label="Runtime status">
-          <span data-testid="game-state">State: {gameStatus}</span>
+          <span data-testid="game-state">State: {formatStatus(game.status)}</span>
           <span data-testid="storage-status">Storage: {storageStatus}</span>
           <span data-testid="audio-status">Audio: {audioStatus}</span>
         </div>
@@ -230,21 +483,15 @@ export default function App() {
 
       <section className="game-layout" aria-label="Tetris app shell">
         <aside className="panel panel--left" aria-label="Stats and hold">
-          <div className="metric" data-testid="score">
-            <span>Score</span>
-            <strong>{score}</strong>
-          </div>
-          <div className="metric" data-testid="level">
-            <span>Level</span>
-            <strong>{level}</strong>
-          </div>
-          <div className="metric" data-testid="lines">
-            <span>Lines</span>
-            <strong>{lines}</strong>
-          </div>
+          <Metric testId="score" label="Score" value={game.score} />
+          <Metric testId="level" label="Level" value={game.level} />
+          <Metric testId="lines" label="Lines" value={game.lines} />
           <section className="mini-panel" data-testid="hold-piece" aria-label="Held piece">
-            <span>Hold</span>
-            <strong>{holdPiece}</strong>
+            <div className="section-heading">
+              <span>Hold</span>
+              <small>{game.holdAvailable ? 'Ready' : 'Locked'}</small>
+            </div>
+            <MiniPiece type={game.hold} emptyLabel="Empty" />
           </section>
         </aside>
 
@@ -255,24 +502,32 @@ export default function App() {
             role="grid"
             aria-label="10 by 20 board"
           >
-            {boardCells}
+            {renderedCells.map((cell, index) => (
+              <div
+                aria-label={`Board cell ${index + 1} ${cell.type ?? cell.ghost ?? 'empty'}`}
+                className={cellClassName(cell)}
+                data-testid="board-cell"
+                key={index}
+                role="gridcell"
+              >
+                <span className="cell-letter">{cell.type ?? cell.ghost ?? ''}</span>
+              </div>
+            ))}
           </div>
-          {gameStatus !== 'playing' ? (
-            <div className="board-overlay" aria-live="polite">
-              <strong>{gameStatus === 'ready' ? 'Ready' : gameStatus}</strong>
-              <span>Press R</span>
-            </div>
-          ) : null}
+          {game.status !== 'playing' ? <BoardOverlay game={game} /> : null}
         </section>
 
         <aside className="panel panel--right" aria-label="Next queue and leaderboard">
           <section className="mini-panel" data-testid="next-queue" aria-label="Next queue">
-            <span>Next</span>
-            <ol className="piece-queue">
-              <li>I</li>
-              <li>O</li>
-              <li>T</li>
-            </ol>
+            <div className="section-heading">
+              <span>Next</span>
+              <small>{nextQueue.length} queued</small>
+            </div>
+            <div className="next-stack">
+              {nextQueue.slice(0, 3).map((piece, index) => (
+                <MiniPiece key={`${piece}-${index}`} type={piece} />
+              ))}
+            </div>
           </section>
 
           <section className="controls" aria-label="Keyboard controls">
@@ -282,6 +537,7 @@ export default function App() {
               <kbd>D</kbd>
               <kbd>S</kbd>
               <kbd>W</kbd>
+              <kbd>Space</kbd>
               <kbd>H</kbd>
               <kbd>P</kbd>
               <kbd>M</kbd>
@@ -315,5 +571,83 @@ export default function App() {
         </aside>
       </section>
     </main>
+  );
+}
+
+interface MetricProps {
+  readonly testId: string;
+  readonly label: string;
+  readonly value: number;
+}
+
+function Metric({ testId, label, value }: MetricProps) {
+  return (
+    <div className="metric" data-testid={testId}>
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
+  );
+}
+
+interface MiniPieceProps {
+  readonly type: TetrominoType | null;
+  readonly emptyLabel?: string;
+}
+
+function MiniPiece({ type, emptyLabel = '' }: MiniPieceProps) {
+  if (type === null) {
+    return (
+      <div className="mini-piece mini-piece--empty" aria-label={emptyLabel || 'Empty piece'}>
+        {emptyLabel}
+      </div>
+    );
+  }
+
+  const occupiedCells = createMiniPieceCells(type);
+
+  return (
+    <div className="mini-piece" aria-label={`${type} piece`}>
+      {Array.from({ length: 16 }, (_, index) => {
+        const filled = occupiedCells.has(index);
+        return (
+          <span
+            className={
+              filled ? `mini-cell mini-cell--filled piece-${type.toLowerCase()}` : 'mini-cell'
+            }
+            key={index}
+          >
+            {filled ? type : ''}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function createMiniPieceCells(type: TetrominoType): Set<number> {
+  const definition = getTetromino(type);
+  const offset =
+    type === 'O' ? { x: 1, y: 1 } : definition.size === 3 ? { x: 0, y: 1 } : { x: 0, y: 0 };
+
+  return new Set(definition.cells['0'].map((cell) => (cell.y + offset.y) * 4 + cell.x + offset.x));
+}
+
+interface BoardOverlayProps {
+  readonly game: GameState;
+}
+
+function BoardOverlay({ game }: BoardOverlayProps) {
+  const detail =
+    game.status === 'game over'
+      ? `Final score ${game.finalResult?.score ?? game.score}`
+      : game.status === 'paused'
+        ? 'P to resume'
+        : 'R to start';
+
+  return (
+    <div className="board-overlay" aria-live="polite">
+      <strong>{statusTitle(game.status)}</strong>
+      <span>{detail}</span>
+    </div>
   );
 }
