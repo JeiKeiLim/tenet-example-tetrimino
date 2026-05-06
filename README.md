@@ -2,6 +2,8 @@
 
 A frontend-only, keyboard-first Tetris app built with Vite, React, and TypeScript. It runs entirely in the browser with generated Web Audio sounds and a local top-10 leaderboard.
 
+![Tetrimino falling-block gameplay screenshot](docs/assets/tetrimino-gameplay.png)
+
 ## Tenet Autonomous Build Journey
 
 This repository is also a manual test case for [Tenet v26.5.1](https://github.com/JeiKeiLim/tenet)'s ability to build a non-trivial product with very little human intervention. The prompt started as a request for a playable Tetris web app with configurable host/port/custom-domain access, generated sound, desktop keyboard controls, and a local leaderboard. After the initial scope decisions, Tenet ran for about 5 hours through the main build and final-acceptance pass, then continued through later browser remediation when real Playwright execution became available. The committed Tenet SQLite state records a 13.5 hour wall-clock journey from first tracked job creation through the remediation child completion.
