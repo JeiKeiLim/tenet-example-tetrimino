@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tetris Mockup - Focus Mode</title>
+  <style>
+    :root {
+      --bg: #f1f3f6;
+      --ink: #171b22;
+      --muted: #5f6977;
+      --panel: #ffffff;
+      --line: #d6dce5;
+      --empty: #e7ebf1;
+      --cyan: #16bfd1;
+      --yellow: #e7b91f;
+      --red: #e85b4f;
+      --green: #3dae67;
+      --purple: #8a63d2;
+      --orange: #e88632;
+      --blue: #4778dc;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      display: grid;
+      place-items: center;
+      padding: 26px;
+    }
+
+    .shell {
+      width: min(1120px, 100%);
+      display: grid;
+      grid-template-columns: minmax(330px, 480px) 1fr;
+      gap: 22px;
+      align-items: stretch;
+    }
+
+    .stage {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 18px;
+      display: grid;
+      gap: 14px;
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 24px;
+      letter-spacing: 0;
+    }
+
+    .pill {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 7px 11px;
+      font-weight: 800;
+      color: var(--muted);
+      background: #f9fafc;
+    }
+
+    .board {
+      width: 100%;
+      aspect-ratio: 10 / 20;
+      display: grid;
+      grid-template-columns: repeat(10, 1fr);
+      grid-template-rows: repeat(20, 1fr);
+      gap: 4px;
+      background: #cdd5df;
+      border: 1px solid #b9c3d1;
+      border-radius: 8px;
+      padding: 8px;
+    }
+
+    .cell {
+      background: var(--empty);
+      border-radius: 4px;
+    }
+
+    .i { background: var(--cyan); }
+    .o { background: var(--yellow); }
+    .t { background: var(--purple); }
+    .s { background: var(--green); }
+    .z { background: var(--red); }
+    .j { background: var(--blue); }
+    .l { background: var(--orange); }
+    .ghost { background: transparent; border: 2px dashed #798699; }
+
+    .side {
+      display: grid;
+      gap: 16px;
+      align-content: start;
+    }
+
+    .scorebar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+
+    .tile {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 16px;
+    }
+
+    .label {
+      color: var(--muted);
+      text-transform: uppercase;
+      font-size: 12px;
+      font-weight: 850;
+      margin-bottom: 8px;
+    }
+
+    .value {
+      font-size: 30px;
+      font-weight: 900;
+      line-height: 1;
+    }
+
+    .pieces {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+
+    .mini {
+      aspect-ratio: 1;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      grid-template-rows: repeat(4, 1fr);
+      gap: 4px;
+      background: #f8fafc;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px;
+    }
+
+    .keys {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 7px;
+    }
+
+    .key {
+      border: 1px solid var(--line);
+      background: #f8fafc;
+      border-radius: 6px;
+      min-height: 42px;
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+    }
+
+    .leader {
+      display: grid;
+      gap: 10px;
+    }
+
+    .rank {
+      display: grid;
+      grid-template-columns: 32px 1fr auto;
+      gap: 10px;
+      align-items: center;
+      padding: 9px 0;
+      border-bottom: 1px solid #edf0f4;
+    }
+
+    .rank:last-child { border-bottom: 0; }
+
+    @media (max-width: 920px) {
+      .shell { grid-template-columns: 1fr; }
+      .stage { max-width: 500px; justify-self: center; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <section class="stage">
+      <div class="header">
+        <h1>Tetris</h1>
+        <div class="pill">Playing | Sound On</div>
+      </div>
+      <div class="board" aria-label="Tetris board focus mockup">
+        <div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell i"></div><div class="cell i"></div><div class="cell i"></div><div class="cell i"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+        <div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+        <div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell ghost"></div><div class="cell ghost"></div><div class="cell ghost"></div><div class="cell ghost"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+        <div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+        <div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+        <div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+        <div class="cell"></div><div class="cell l"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell o"></div><div class="cell o"></div><div class="cell"></div><div class="cell"></div>
+        <div class="cell"></div><div class="cell l"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell o"></div><div class="cell o"></div><div class="cell"></div><div class="cell"></div>
+        <div class="cell"></div><div class="cell l"></div><div class="cell l"></div><div class="cell"></div><div class="cell z"></div><div class="cell z"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+        <div class="cell"></div><div class="cell"></div><div class="cell s"></div><div class="cell s"></div><div class="cell"></div><div class="cell z"></div><div class="cell z"></div><div class="cell"></div><div class="cell j"></div><div class="cell"></div>
+        <div class="cell"></div><div class="cell s"></div><div class="cell s"></div><div class="cell"></div><div class="cell"></div><div class="cell t"></div><div class="cell"></div><div class="cell j"></div><div class="cell j"></div><div class="cell j"></div>
+        <div class="cell i"></div><div class="cell i"></div><div class="cell i"></div><div class="cell i"></div><div class="cell t"></div><div class="cell t"></div><div class="cell t"></div><div class="cell l"></div><div class="cell"></div><div class="cell"></div>
+        <div class="cell z"></div><div class="cell z"></div><div class="cell"></div><div class="cell o"></div><div class="cell o"></div><div class="cell j"></div><div class="cell j"></div><div class="cell j"></div><div class="cell"></div><div class="cell s"></div>
+        <div class="cell"></div><div class="cell z"></div><div class="cell z"></div><div class="cell o"></div><div class="cell o"></div><div class="cell"></div><div class="cell j"></div><div class="cell"></div><div class="cell s"></div><div class="cell s"></div>
+        <div class="cell t"></div><div class="cell t"></div><div class="cell t"></div><div class="cell l"></div><div class="cell l"></div><div class="cell l"></div><div class="cell i"></div><div class="cell i"></div><div class="cell i"></div><div class="cell i"></div>
+        <div class="cell"></div><div class="cell t"></div><div class="cell"></div><div class="cell"></div><div class="cell l"></div><div class="cell z"></div><div class="cell z"></div><div class="cell"></div><div class="cell o"></div><div class="cell o"></div>
+        <div class="cell s"></div><div class="cell s"></div><div class="cell"></div><div class="cell j"></div><div class="cell"></div><div class="cell"></div><div class="cell z"></div><div class="cell z"></div><div class="cell o"></div><div class="cell o"></div>
+        <div class="cell"></div><div class="cell s"></div><div class="cell s"></div><div class="cell j"></div><div class="cell j"></div><div class="cell j"></div><div class="cell l"></div><div class="cell l"></div><div class="cell l"></div><div class="cell"></div>
+        <div class="cell i"></div><div class="cell i"></div><div class="cell i"></div><div class="cell i"></div><div class="cell t"></div><div class="cell t"></div><div class="cell t"></div><div class="cell"></div><div class="cell l"></div><div class="cell"></div>
+        <div class="cell o"></div><div class="cell o"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell t"></div><div class="cell"></div><div class="cell z"></div><div class="cell z"></div><div class="cell"></div>
+      </div>
+    </section>
+
+    <section class="side">
+      <div class="scorebar">
+        <div class="tile"><div class="label">Score</div><div class="value">128k</div></div>
+        <div class="tile"><div class="label">Level</div><div class="value">12</div></div>
+        <div class="tile"><div class="label">Lines</div><div class="value">117</div></div>
+      </div>
+      <div class="tile">
+        <div class="label">Hold and Next Queue</div>
+        <div class="pieces">
+          <div class="mini"><div class="cell"></div><div class="cell t"></div><div class="cell"></div><div class="cell"></div><div class="cell t"></div><div class="cell t"></div><div class="cell t"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div></div>
+          <div class="mini"><div class="cell"></div><div class="cell o"></div><div class="cell o"></div><div class="cell"></div><div class="cell"></div><div class="cell o"></div><div class="cell o"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div></div>
+          <div class="mini"><div class="cell"></div><div class="cell"></div><div class="cell z"></div><div class="cell"></div><div class="cell"></div><div class="cell z"></div><div class="cell z"></div><div class="cell"></div><div class="cell"></div><div class="cell z"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div></div>
+        </div>
+      </div>
+      <div class="tile">
+        <div class="label">Keyboard</div>
+        <div class="keys">
+          <div class="key">W</div><div class="key">A</div><div class="key">S</div><div class="key">D</div><div class="key">H</div>
+          <div class="key">P</div><div class="key">M</div><div class="key">Space</div><div class="key">R</div><div class="key">Esc</div>
+        </div>
+      </div>
+      <div class="tile">
+        <div class="label">Local Leaderboard</div>
+        <div class="leader">
+          <div class="rank"><b>1</b><span>YOU</span><b>128,420</b></div>
+          <div class="rank"><b>2</b><span>YOU</span><b>116,800</b></div>
+          <div class="rank"><b>3</b><span>YOU</span><b>92,300</b></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,69 @@
+# Job Queue
+
+Updated: 2026-05-06T15:28:22.469Z
+
+- [x] eval-motrt3qp
+- [x] eval-motrwdjj
+- [x] eval-motrxotg
+- [x] eval-motslurg
+- [x] Project scaffold and configurable Vite runtime (job-1)
+- [x] Deterministic Tetris engine (job-2)
+- [x] Browser storage, audio, and input adapters (job-3)
+- [x] Integration: foundation checks (e2e-1)
+- [x] React game UI and playable loop (job-4)
+- [x] Local leaderboard and generated audio integration (job-5)
+- [x] Responsive polish, documentation, and production hardening (job-6)
+- [x] Final acceptance (e2e-2)
+- [x] code_critic for 4204470d
+- [x] test_critic for 4204470d
+- [x] playwright_eval for 4204470d
+- [x] code_critic for 4204470d
+- [x] test_critic for 4204470d
+- [x] playwright_eval for 4204470d
+- [x] code_critic for 4204470d
+- [x] test_critic for 4204470d
+- [x] playwright_eval for 4204470d
+- [x] code_critic for 2f639980
+- [x] test_critic for 2f639980
+- [x] playwright_eval for 2f639980
+- [x] code_critic for 2f639980
+- [x] test_critic for 2f639980
+- [x] playwright_eval for 2f639980
+- [x] code_critic for 2f639980
+- [x] test_critic for 2f639980
+- [x] playwright_eval for 2f639980
+- [x] code_critic for da2e76d7
+- [x] test_critic for da2e76d7
+- [x] playwright_eval for da2e76d7
+- [x] code_critic for da2e76d7
+- [x] test_critic for da2e76d7
+- [x] playwright_eval for da2e76d7
+- [x] code_critic for 8c03bd60
+- [x] test_critic for 8c03bd60
+- [x] playwright_eval for 8c03bd60
+- [x] code_critic for 8c03bd60
+- [x] test_critic for 8c03bd60
+- [x] playwright_eval for 8c03bd60
+- [x] code_critic for 8c03bd60
+- [x] test_critic for 8c03bd60
+- [x] playwright_eval for 8c03bd60
+- [x] code_critic for 8c03bd60
+- [x] test_critic for 8c03bd60
+- [x] playwright_eval for 8c03bd60 — 3m 11s
+- [x] playwright_eval for 8c03bd60 corrected environment classification — 54s
+- [x] code_critic for 1a333058
+- [x] test_critic for 1a333058
+- [x] playwright_eval for 1a333058
+- [x] code_critic for 1a333058
+- [x] test_critic for 1a333058
+- [x] playwright_eval for 1a333058 — 3m 52s
+- [x] code_critic for 8dc1eb03
+- [x] test_critic for 8dc1eb03
+- [x] playwright_eval for 8dc1eb03
+- [x] code_critic for 8dc1eb03
+- [x] test_critic for 8dc1eb03
+- [x] playwright_eval for 8dc1eb03
+- [x] code_critic for 8dc1eb03
+- [x] test_critic for 8dc1eb03
+- [x] playwright_eval for 8dc1eb03 — 2m 53s
+- [x] playwright_eval for 8dc1eb03 corrected environment classification — 0ms
