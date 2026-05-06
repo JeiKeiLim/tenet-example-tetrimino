@@ -114,7 +114,7 @@ export function createLeaderboardStorageAdapter(
       if (snapshot.highScore === null) {
         storage.removeItem(HIGH_SCORE_KEY);
       } else {
-        storage.setItem(HIGH_SCORE_KEY, JSON.stringify(snapshot.highScore));
+        storage.setItem(HIGH_SCORE_KEY, JSON.stringify(toScoreRecord(snapshot.highScore)));
       }
 
       return snapshotToState(memorySnapshot, mode);
@@ -205,7 +205,7 @@ function parseScoreRecord(value: string | null): ScoreRecord | null {
 
   const parsed = JSON.parse(value) as unknown;
 
-  return isScoreRecord(parsed) ? parsed : null;
+  return isScoreRecord(parsed) ? toScoreRecord(parsed) : null;
 }
 
 function createFinishedEntry(
@@ -233,7 +233,7 @@ function chooseHighScore(
   highScore: ScoreRecord | null,
   entries: readonly LeaderboardEntry[],
 ): ScoreRecord | null {
-  const candidates = [highScore, ...entries].filter(isScoreRecord);
+  const candidates = [highScore, ...entries].filter(isScoreRecord).map(toScoreRecord);
   return candidates.sort((first, second) => compareScoreRecords(first, second))[0] ?? null;
 }
 
@@ -254,7 +254,7 @@ function snapshotToState(
   stateMode: StorageMode,
 ): LeaderboardState {
   return {
-    highScore: snapshot.highScore === null ? null : { ...snapshot.highScore },
+    highScore: snapshot.highScore === null ? null : toScoreRecord(snapshot.highScore),
     entries: snapshot.entries.map((entry) => ({ ...entry })),
     mode: stateMode,
   };
@@ -262,8 +262,17 @@ function snapshotToState(
 
 function cloneSnapshot(snapshot: MutableLeaderboardSnapshot): MutableLeaderboardSnapshot {
   return {
-    highScore: snapshot.highScore === null ? null : { ...snapshot.highScore },
+    highScore: snapshot.highScore === null ? null : toScoreRecord(snapshot.highScore),
     entries: snapshot.entries.map((entry) => ({ ...entry })),
+  };
+}
+
+function toScoreRecord(record: ScoreRecord): ScoreRecord {
+  return {
+    score: record.score,
+    lines: record.lines,
+    level: record.level,
+    completedAt: record.completedAt,
   };
 }
 

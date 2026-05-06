@@ -39,6 +39,10 @@ describe('App game UI', () => {
       configurable: true,
       value: TestAudioContext,
     });
+    Object.defineProperty(window, 'webkitAudioContext', {
+      configurable: true,
+      value: undefined,
+    });
     Object.defineProperty(window, 'requestAnimationFrame', {
       configurable: true,
       value: (callback: FrameRequestCallback) => {
@@ -337,6 +341,11 @@ describe('App game UI', () => {
     expect(leaderboardEntries()[0]?.textContent).toContain('L1 / 0 lines');
     expect(leaderboardEntries()[0]?.textContent).toContain('0');
     expect(readPersistedLeaderboardEntries()).toHaveLength(1);
+    expectExactPersistedHighScore(readPersistedHighScore(), {
+      score: 0,
+      lines: 0,
+      level: 1,
+    });
 
     pressKey('KeyA');
     pressKey('Space');
@@ -416,6 +425,24 @@ describe('App game UI', () => {
 
     fireEvent.click(screen.getByTestId('audio-toggle'));
     expect(screen.getByTestId('audio-status').textContent).toContain('ready');
+  });
+
+  test('shows unavailable audio immediately when Web Audio constructors are missing before gameplay', () => {
+    Object.defineProperty(window, 'AudioContext', {
+      configurable: true,
+      value: undefined,
+    });
+    Object.defineProperty(window, 'webkitAudioContext', {
+      configurable: true,
+      value: undefined,
+    });
+
+    render(<App />);
+
+    expect(screen.getByTestId('audio-status').textContent).toContain('unavailable');
+    expect(screen.getByTestId('game-state').textContent).toContain('ready');
+    expect(activeCells()).toHaveLength(0);
+    expect(frameCallbacks.size).toBe(0);
   });
 
   test('audio resume failure disables sound while gameplay continues', async () => {
@@ -610,16 +637,22 @@ function seedPersistedScore(
   level: number,
   completedAt: string,
 ): void {
-  const record = {
+  const leaderboardRecord = {
     name: 'YOU',
     score,
     lines,
     level,
     completedAt,
   };
+  const highScoreRecord = {
+    score,
+    lines,
+    level,
+    completedAt,
+  };
 
-  storageValues.set(LEADERBOARD_KEY, JSON.stringify({ entries: [record] }));
-  storageValues.set(HIGH_SCORE_KEY, JSON.stringify(record));
+  storageValues.set(LEADERBOARD_KEY, JSON.stringify({ entries: [leaderboardRecord] }));
+  storageValues.set(HIGH_SCORE_KEY, JSON.stringify(highScoreRecord));
 }
 
 function readPersistedLeaderboardEntries(): readonly unknown[] {
@@ -632,6 +665,26 @@ function readPersistedLeaderboardEntries(): readonly unknown[] {
   const parsed = JSON.parse(payload) as { readonly entries?: readonly unknown[] };
 
   return parsed.entries ?? [];
+}
+
+function readPersistedHighScore(): unknown {
+  const payload = storageValues.get(HIGH_SCORE_KEY);
+
+  return payload === undefined ? null : (JSON.parse(payload) as unknown);
+}
+
+function expectExactPersistedHighScore(
+  value: unknown,
+  expected: { readonly score: number; readonly lines: number; readonly level: number },
+): void {
+  const record = value as Record<string, unknown>;
+
+  expect(Object.keys(record).sort()).toEqual(['completedAt', 'level', 'lines', 'score']);
+  expect(record).toEqual({
+    ...expected,
+    completedAt: record.completedAt,
+  });
+  expect(typeof record.completedAt).toBe('string');
 }
 
 function coordinates(cells: readonly BoardCellSnapshot[]): Array<{ x: number; y: number }> {

@@ -10,13 +10,24 @@ describe('generated audio adapter', () => {
     try {
       const adapter = createGeneratedAudioAdapter();
 
-      await expect(adapter.play('move')).resolves.toBeUndefined();
+      expect(adapter.getStatus()).toBe('unavailable');
       adapter.setMuted(true);
+      expect(adapter.getStatus()).toBe('unavailable');
 
+      await expect(adapter.play('move')).resolves.toBeUndefined();
       expect(adapter.getStatus()).toBe('unavailable');
     } finally {
       restoreAudioConstructors();
     }
+  });
+
+  test('marks audio unavailable immediately when no AudioContext factory is available', async () => {
+    const adapter = createGeneratedAudioAdapter({ audioContextFactory: null });
+
+    expect(adapter.getStatus()).toBe('unavailable');
+
+    await expect(adapter.play('rotate')).resolves.toBeUndefined();
+    expect(adapter.getStatus()).toBe('unavailable');
   });
 
   test('marks audio unavailable when AudioContext construction fails without throwing to callers', async () => {

@@ -7,6 +7,7 @@ import {
   createLeaderboardStorageAdapter,
   type LeaderboardEntry,
   type LeaderboardState,
+  type ScoreRecord,
   type StorageLike,
 } from './storage';
 
@@ -78,6 +79,7 @@ describe('leaderboard storage adapter', () => {
       lines: 4,
       completedAt: '2026-05-06T09:00:00.000Z',
     });
+    expectExactScoreRecord(state.highScore, scoreRecord(100, 4, '2026-05-06T11:00:00.000Z'));
     expect(state.entries.at(-1)?.score).toBe(30);
   });
 
@@ -125,7 +127,12 @@ describe('leaderboard storage adapter', () => {
     expect(saved.mode).toBe('persistent');
     expect(saved.entries).toHaveLength(MAX_LEADERBOARD_ENTRIES);
     expect(saved.entries).toEqual(expectedEntries);
+    expectExactScoreRecord(saved.highScore, scoreRecord(1200, 0, '2026-05-06T08:00:00.000Z'));
     expect(readPersistedEntries(storage)).toEqual(expectedEntries);
+    expectExactScoreRecord(
+      readPersistedHighScore(storage),
+      scoreRecord(1200, 0, '2026-05-06T08:00:00.000Z'),
+    );
   });
 
   test('saved leaderboard entries reload from persistent storage and reset to an empty browser store', () => {
@@ -145,11 +152,7 @@ describe('leaderboard storage adapter', () => {
       entry(1200, 3, '2026-05-06T16:00:00.000Z', 3),
       entry(700, 5, '2026-05-06T15:00:00.000Z', 2),
     ]);
-    expect(reloaded.highScore).toMatchObject({
-      score: 1200,
-      lines: 3,
-      level: 3,
-    });
+    expectExactScoreRecord(reloaded.highScore, scoreRecord(1200, 3, '2026-05-06T16:00:00.000Z', 3));
 
     const cleared = createLeaderboardStorageAdapter({ storage }).clearLeaderboard();
     const afterResetReload = createLeaderboardStorageAdapter({ storage }).loadLeaderboard();
@@ -178,31 +181,14 @@ describe('leaderboard storage adapter', () => {
     const higher = adapter.saveFinishedGame({ score: 1500, lines: 6, level: 5 });
     const storedHighScore = JSON.parse(storage.getItem(HIGH_SCORE_KEY) ?? '{}') as unknown;
 
-    expect(first.highScore).toMatchObject({
-      score: 1000,
-      lines: 8,
-      completedAt: '2026-05-06T10:00:00.000Z',
-    });
-    expect(lower.highScore).toMatchObject({
-      score: 1000,
-      lines: 8,
-      completedAt: '2026-05-06T10:00:00.000Z',
-    });
-    expect(higher.highScore).toMatchObject({
-      score: 1500,
-      lines: 6,
-      completedAt: '2026-05-06T12:00:00.000Z',
-    });
-    expect(adapter.loadHighScore()).toMatchObject({
-      score: 1500,
-      lines: 6,
-      completedAt: '2026-05-06T12:00:00.000Z',
-    });
-    expect(storedHighScore).toMatchObject({
-      score: 1500,
-      lines: 6,
-      completedAt: '2026-05-06T12:00:00.000Z',
-    });
+    expectExactScoreRecord(first.highScore, scoreRecord(1000, 8, '2026-05-06T10:00:00.000Z', 3));
+    expectExactScoreRecord(lower.highScore, scoreRecord(1000, 8, '2026-05-06T10:00:00.000Z', 3));
+    expectExactScoreRecord(higher.highScore, scoreRecord(1500, 6, '2026-05-06T12:00:00.000Z', 5));
+    expectExactScoreRecord(
+      adapter.loadHighScore(),
+      scoreRecord(1500, 6, '2026-05-06T12:00:00.000Z', 5),
+    );
+    expectExactScoreRecord(storedHighScore, scoreRecord(1500, 6, '2026-05-06T12:00:00.000Z', 5));
   });
 
   test.each([
@@ -287,13 +273,10 @@ describe('leaderboard storage adapter', () => {
 
     const saved = adapter.saveFinishedGame({ score: 500, lines: 4, level: 1 });
     const storedHighScore = JSON.parse(storage.getItem(HIGH_SCORE_KEY) ?? '{}') as unknown;
+    const expectedHighScore = scoreRecord(500, 4, '2026-05-06T12:00:00.000Z');
 
-    expect(saved.highScore).toMatchObject({ score: 500, lines: 4, level: 1 });
-    expect(storedHighScore).toMatchObject({
-      score: 500,
-      lines: 4,
-      level: 1,
-    });
+    expectExactScoreRecord(saved.highScore, expectedHighScore);
+    expectExactScoreRecord(storedHighScore, expectedHighScore);
 
     const cleared = adapter.clearLeaderboard();
 
@@ -314,6 +297,25 @@ function entry(score: number, lines: number, completedAt: string, level = 1): Le
   };
 }
 
+function scoreRecord(score: number, lines: number, completedAt: string, level = 1): ScoreRecord {
+  return {
+    score,
+    lines,
+    level,
+    completedAt,
+  };
+}
+
+function expectExactScoreRecord(value: unknown, expected: ScoreRecord): void {
+  expect(value).toEqual(expected);
+  expect(Object.keys(value as Record<string, unknown>).sort()).toEqual([
+    'completedAt',
+    'level',
+    'lines',
+    'score',
+  ]);
+}
+
 function nextDate(timestamps: readonly string[]): () => Date {
   let index = 0;
   const fallbackTimestamp = timestamps[0] ?? '1970-01-01T00:00:00.000Z';
@@ -332,6 +334,10 @@ function readPersistedEntries(storage: StorageLike): readonly LeaderboardEntry[]
   };
 
   return persisted.entries ?? [];
+}
+
+function readPersistedHighScore(storage: StorageLike): unknown {
+  return JSON.parse(storage.getItem(HIGH_SCORE_KEY) ?? 'null') as unknown;
 }
 
 function memoryStorage(): StorageLike {

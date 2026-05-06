@@ -13,6 +13,8 @@ export interface GeneratedAudioOptions {
   readonly forceUnavailable?: boolean;
 }
 
+type AudioAvailability = 'available' | 'disabled' | 'unavailable';
+
 interface ToneSpec {
   readonly frequency: number;
   readonly durationMs: number;
@@ -39,9 +41,7 @@ export function createGeneratedAudioAdapter(
 ): GeneratedAudioAdapter {
   let context: AudioContext | null = null;
   let muted = false;
-  let availability: 'available' | 'disabled' | 'unavailable' = options.forceUnavailable
-    ? 'unavailable'
-    : 'available';
+  let availability: AudioAvailability = resolveInitialAvailability(options);
 
   const getOrCreateContext = () => {
     if (availability !== 'available') {
@@ -157,15 +157,33 @@ function playTone(context: AudioContext, spec: ToneSpec): void {
 }
 
 function getBrowserAudioContextFactory(): (() => AudioContext) | null {
-  if (typeof window === 'undefined') {
+  try {
+    if (typeof window === 'undefined') {
+      return null;
+    }
+
+    const audioWindow = window as Window &
+      typeof globalThis & {
+        webkitAudioContext?: typeof AudioContext;
+      };
+    const AudioContextConstructor = audioWindow.AudioContext ?? audioWindow.webkitAudioContext;
+
+    return typeof AudioContextConstructor === 'function'
+      ? () => new AudioContextConstructor()
+      : null;
+  } catch {
     return null;
   }
+}
 
-  const audioWindow = window as Window &
-    typeof globalThis & {
-      webkitAudioContext?: typeof AudioContext;
-    };
-  const AudioContextConstructor = audioWindow.AudioContext ?? audioWindow.webkitAudioContext;
+function resolveInitialAvailability(options: GeneratedAudioOptions): AudioAvailability {
+  if (options.forceUnavailable || options.audioContextFactory === null) {
+    return 'unavailable';
+  }
 
-  return AudioContextConstructor === undefined ? null : () => new AudioContextConstructor();
+  if (options.audioContextFactory !== undefined) {
+    return 'available';
+  }
+
+  return getBrowserAudioContextFactory() === null ? 'unavailable' : 'available';
 }
