@@ -2,6 +2,39 @@
 
 A frontend-only, keyboard-first Tetris app built with Vite, React, and TypeScript. It runs entirely in the browser with generated Web Audio sounds and a local top-10 leaderboard.
 
+## Tenet Autonomous Build Journey
+
+This repository is also a manual test case for Tenet v26.5.1's ability to build a non-trivial product with very little human intervention. The prompt started as a request for a playable Tetris web app with configurable host/port/custom-domain access, generated sound, desktop keyboard controls, and a local leaderboard. After the initial scope decisions, Tenet ran for about 5 hours through the main build and final-acceptance pass, then continued through later browser remediation when real Playwright execution became available. The committed Tenet SQLite state records a 13.5 hour wall-clock journey from first tracked job creation through the remediation child completion.
+
+The recorded run is intentionally data-heavy:
+
+- 66 tracked Tenet jobs in SQLite.
+- 65 completed jobs, with the final report-only parent left marked as blocked because it spawned remediation instead of editing code directly.
+- 7 completed dev jobs, including the final remediation child.
+- 17 code-critic jobs, 21 test-critic/eval jobs, and 19 Playwright eval jobs.
+- 18 total recorded retries across dev, integration, and Playwright jobs.
+- 694 Tenet runtime events.
+- 21 Tenet-prefixed implementation and journal commits before later manual host-allowlist polish.
+- At least 31 recorded critic/test findings or coverage gaps that were fed back into retries.
+- 6 real browser acceptance failures found after sandbox restrictions were removed, then remediated.
+- 15 Playwright acceptance tests reported passing after the keyboard-readiness remediation.
+
+Tenet decomposed the feature into a tracked DAG:
+
+```text
+scaffold/config -> engine -> browser adapters -> foundation check
+  -> React game UI -> leaderboard/audio -> responsive/docs hardening
+  -> final acceptance -> remediation
+```
+
+The run produced more than the app code. It also created `.tenet/` interview notes, scenarios, harness rules, visual design artifacts, decomposition, knowledge notes, status files, and journal entries that explain what happened at each checkpoint.
+
+Tenet's evaluation gates were active throughout the run. Code critics, test critics, mechanical checks, and Playwright acceptance checks found issues that were then fed back into retries. Examples include lock-delay timing in the engine, adapter test coverage gaps, pause/restart proof tests, high-score schema normalization, eager audio-unavailable detection, responsive request-monitoring coverage, README runtime-configuration coverage, and production keyboard restart readiness.
+
+One important lesson from this run was environmental honesty. The sandbox initially could not bind local TCP servers, so browser checks were marked as blocked by environment instead of being treated as product failures. After running Playwright outside that restriction, real browser failures appeared around immediate `R` restart from a freshly loaded page. Tenet routed that through report-only remediation, landed `0c915ea tenet(keyboard-remediation): fix production keyboard restart readiness`, and the remediation worker reported `npx playwright test` passing with 15 acceptance tests.
+
+The resulting app is the artifact of that autonomous journey: a playable desktop Tetris game plus the recorded Tenet trail showing how it was specified, decomposed, built, criticized, retried, and hardened.
+
 ## Install
 
 ```sh
