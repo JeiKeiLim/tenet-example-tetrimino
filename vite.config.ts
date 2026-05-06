@@ -9,6 +9,7 @@ export interface RuntimeEnvironment {
   HOST?: string;
   PORT?: string;
   PUBLIC_APP_URL?: string;
+  ALLOWED_HOSTS?: string;
   HMR_CLIENT_PORT?: string;
   VITE_PUBLIC_APP_URL?: string;
 }
@@ -46,6 +47,26 @@ function normalizeAllowedHost(host: string | undefined): string | undefined {
   return trimmed.replace(/^\[(.*)\]$/, '$1');
 }
 
+function normalizeAllowedHostEntry(entry: string): string | undefined {
+  const trimmed = entry.trim();
+
+  if (!trimmed) {
+    return undefined;
+  }
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      return normalizeAllowedHost(new URL(trimmed).hostname);
+    } catch (error) {
+      throw new Error(`ALLOWED_HOSTS contains an invalid URL: ${(error as Error).message}`);
+    }
+  }
+
+  const withoutPort = trimmed.replace(/^\[([^\]]+)\](?::\d+)?$/, '$1').replace(/:\d+$/, '');
+
+  return normalizeAllowedHost(withoutPort);
+}
+
 function hostnameFromPublicUrl(publicAppUrl: string): string | undefined {
   if (!publicAppUrl) {
     return undefined;
@@ -58,6 +79,12 @@ function hostnameFromPublicUrl(publicAppUrl: string): string | undefined {
   }
 }
 
+function allowedHostsFromEnvironment(
+  rawAllowedHosts: string | undefined,
+): Array<string | undefined> {
+  return rawAllowedHosts?.split(',').map(normalizeAllowedHostEntry) ?? [];
+}
+
 function uniqueHosts(hosts: Array<string | undefined>): string[] {
   return [...new Set(hosts.filter((host): host is string => Boolean(host)))];
 }
@@ -66,11 +93,12 @@ export function readViteRuntimeSettings(
   env: RuntimeEnvironment = process.env,
 ): ViteRuntimeSettings {
   const host = env.HOST?.trim() || '127.0.0.1';
-  const publicAppUrl = env.PUBLIC_APP_URL?.trim() ?? '';
+  const publicAppUrl = env.PUBLIC_APP_URL?.trim() || env.VITE_PUBLIC_APP_URL?.trim() || '';
   const allowedHosts = uniqueHosts([
     ...LOCAL_ALLOWED_HOSTS,
     normalizeAllowedHost(host),
     hostnameFromPublicUrl(publicAppUrl),
+    ...allowedHostsFromEnvironment(env.ALLOWED_HOSTS),
   ]);
   const hmrClientPort = parsePort('HMR_CLIENT_PORT', env.HMR_CLIENT_PORT, 0);
 

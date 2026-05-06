@@ -24,6 +24,18 @@ Custom host, port, and public URL example:
 HOST=0.0.0.0 PORT=8080 PUBLIC_APP_URL=https://tetris.example.com npm run dev
 ```
 
+For your own custom domain, either set the public URL:
+
+```sh
+HOST=0.0.0.0 PORT=5173 PUBLIC_APP_URL=https://play.example.com npm run dev
+```
+
+Or add the hostname explicitly:
+
+```sh
+HOST=0.0.0.0 PORT=5173 ALLOWED_HOSTS=play.example.com npm run dev
+```
+
 Reverse-proxy or custom external HMR port example:
 
 ```sh
@@ -45,7 +57,7 @@ Production preview on a custom domain/port:
 HOST=0.0.0.0 PORT=8443 PUBLIC_APP_URL=https://tetris.example.com:8443 npm run preview
 ```
 
-Vite uses `strictPort: true`, so it fails instead of silently switching ports. `PUBLIC_APP_URL` is used to derive explicit `allowedHosts`; the config does not use wildcard host allowance.
+Vite uses `strictPort: true`, so it fails instead of silently switching ports. `PUBLIC_APP_URL` is used to derive explicit `allowedHosts`. `ALLOWED_HOSTS` adds extra comma-separated hostnames or URLs for custom domains. The config does not use wildcard host allowance.
 
 ## Test
 

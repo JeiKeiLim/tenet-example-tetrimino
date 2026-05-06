@@ -7,6 +7,7 @@ const CONFIG_ENV_KEYS = [
   'HOST',
   'PORT',
   'PUBLIC_APP_URL',
+  'ALLOWED_HOSTS',
   'HMR_CLIENT_PORT',
   'VITE_PUBLIC_APP_URL',
 ] as const;
@@ -65,6 +66,7 @@ describe('Vite runtime settings', () => {
       HOST: '0.0.0.0',
       PORT: '8080',
       PUBLIC_APP_URL: 'https://tetris.example.com:8443',
+      ALLOWED_HOSTS: 'play.example.com,https://arcade.example.net:9443',
       HMR_CLIENT_PORT: '443',
     });
 
@@ -75,7 +77,19 @@ describe('Vite runtime settings', () => {
     expect(settings.allowedHosts).toContain('localhost');
     expect(settings.allowedHosts).toContain('127.0.0.1');
     expect(settings.allowedHosts).toContain('tetris.example.com');
+    expect(settings.allowedHosts).toContain('play.example.com');
+    expect(settings.allowedHosts).toContain('arcade.example.net');
     expect(settings.allowedHosts).not.toContain('0.0.0.0');
+  });
+
+  test('uses VITE_PUBLIC_APP_URL as a public URL fallback for allowed hosts', () => {
+    const settings = readViteRuntimeSettings({
+      HOST: '0.0.0.0',
+      VITE_PUBLIC_APP_URL: 'https://play.example.com',
+    });
+
+    expect(settings.publicAppUrl).toBe('https://play.example.com');
+    expect(settings.allowedHosts).toContain('play.example.com');
   });
 
   test('actual config requires the requested dev and preview ports', async () => {
@@ -90,6 +104,7 @@ describe('Vite runtime settings', () => {
       HOST: '0.0.0.0',
       PORT: '8080',
       PUBLIC_APP_URL: 'https://tetris.example.com:8443',
+      ALLOWED_HOSTS: 'play.example.com',
       HMR_CLIENT_PORT: '443',
     });
     const serverAllowedHosts = config.server?.allowedHosts;
@@ -103,7 +118,9 @@ describe('Vite runtime settings', () => {
     expect(serverAllowedHosts).not.toBe(true);
     expect(previewAllowedHosts).not.toBe(true);
     expect(serverAllowedHosts).toEqual(expect.arrayContaining(['tetris.example.com']));
+    expect(serverAllowedHosts).toEqual(expect.arrayContaining(['play.example.com']));
     expect(previewAllowedHosts).toEqual(expect.arrayContaining(['tetris.example.com']));
+    expect(previewAllowedHosts).toEqual(expect.arrayContaining(['play.example.com']));
     expect(serverAllowedHosts).not.toEqual(expect.arrayContaining(['0.0.0.0']));
     expect(previewAllowedHosts).not.toEqual(expect.arrayContaining(['0.0.0.0']));
   });
