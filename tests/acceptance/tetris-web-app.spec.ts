@@ -356,8 +356,38 @@ test('production page does not request remote runtime assets or APIs', async ({
     }
   });
 
-  await page.goto('/');
+  await gotoKeyboardReadyApp(page, '/?seed=line-clear-demo');
   await expect(page.getByTestId('app-shell')).toBeVisible();
+  await expectNoForbiddenRequestsAfterSettle(page, forbiddenRequests);
+
+  await page.keyboard.press('R');
+  await expect(page.getByTestId('game-state')).toContainText(/playing/i);
+  await page.keyboard.press('R');
+  await expect(page.getByTestId('game-state')).toContainText(/playing/i);
+  await page.keyboard.press('KeyP');
+  await expect(page.getByTestId('game-state')).toContainText(/paused/i);
+  await page.keyboard.press('KeyM');
+  await expect(page.getByTestId('audio-status')).toContainText(/muted/i);
+  await expect(page.getByTestId('game-state')).toContainText(/paused/i);
+  await expectNoForbiddenRequestsAfterSettle(page, forbiddenRequests);
+
+  await page.goto('/?seed=blocked-spawn-demo');
+  await expect(page.getByTestId('app-shell')).toBeVisible();
+  await expect(page.getByTestId('game-state')).toContainText(/ready/i);
+  await waitForKeyboardReady(page);
+  await page.keyboard.press('R');
+  await expect(page.getByTestId('game-state')).toContainText(/game over/i);
+  await expect(page.getByTestId('leaderboard')).toContainText('YOU');
+
+  page.once('dialog', async (dialog) => {
+    expect(dialog.message()).toContain('Clear local leaderboard');
+    await dialog.accept();
+  });
+  await expect(page.getByTestId('leaderboard-reset')).toBeEnabled();
+  await page.getByTestId('leaderboard-reset').click();
+  await expect(page.getByTestId('leaderboard-entry')).toHaveCount(0);
+  await expect(page.getByTestId('leaderboard')).toContainText('No scores yet');
+  await expectNoForbiddenRequestsAfterSettle(page, forbiddenRequests);
 
   expect(
     observedRequests.some((request) => {
@@ -365,6 +395,17 @@ test('production page does not request remote runtime assets or APIs', async ({
 
       return (
         request.resourceType === 'document' && url.origin === appOrigin && url.pathname === '/'
+      );
+    }),
+  ).toBe(true);
+  expect(
+    observedRequests.some((request) => {
+      const url = new URL(request.url);
+
+      return (
+        request.resourceType === 'script' &&
+        url.origin === appOrigin &&
+        url.pathname.startsWith('/assets/')
       );
     }),
   ).toBe(true);
@@ -392,6 +433,10 @@ async function gotoKeyboardReadyApp(page: Page, url: string): Promise<void> {
   await page.goto(url);
   await expect(page.getByTestId('app-shell')).toBeVisible();
   await expect(page.getByTestId('game-state')).toContainText(/ready/i);
+  await waitForKeyboardReady(page);
+}
+
+async function waitForKeyboardReady(page: Page): Promise<void> {
   await page.waitForFunction(
     () => (window as Window & { __tetrisKeyboardReady?: boolean }).__tetrisKeyboardReady === true,
   );
@@ -452,6 +497,14 @@ function isAllowedProductionBundleRequest(url: URL, method: string, resourceType
     (resourceType === 'script' || resourceType === 'stylesheet') &&
     url.pathname.startsWith('/assets/')
   );
+}
+
+async function expectNoForbiddenRequestsAfterSettle(
+  page: Page,
+  forbiddenRequests: readonly RequestSnapshot[],
+): Promise<void> {
+  await page.waitForTimeout(350);
+  expect(forbiddenRequests).toEqual([]);
 }
 
 async function occupiedCells(page: Page): Promise<CellSnapshot[]> {
