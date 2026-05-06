@@ -1,6 +1,6 @@
 # Job Queue
 
-Updated: 2026-05-06T15:28:22.469Z
+Updated: 2026-05-06T21:36:20.168Z
 
 - [x] eval-motrt3qp
 - [x] eval-motrwdjj
@@ -13,7 +13,7 @@ Updated: 2026-05-06T15:28:22.469Z
 - [x] React game UI and playable loop (job-4)
 - [x] Local leaderboard and generated audio integration (job-5)
 - [x] Responsive polish, documentation, and production hardening (job-6)
-- [x] Final acceptance (e2e-2)
+- [R] Final acceptance (e2e-2)
 - [x] code_critic for 4204470d
 - [x] test_critic for 4204470d
 - [x] playwright_eval for 4204470d
@@ -67,3 +67,4 @@ Updated: 2026-05-06T15:28:22.469Z
 - [x] test_critic for 8dc1eb03
 - [x] playwright_eval for 8dc1eb03 — 2m 53s
 - [x] playwright_eval for 8dc1eb03 corrected environment classification — 0ms
+- [x] remediation for Final acceptance
