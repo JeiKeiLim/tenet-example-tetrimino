@@ -128,6 +128,40 @@ describe('leaderboard storage adapter', () => {
     expect(readPersistedEntries(storage)).toEqual(expectedEntries);
   });
 
+  test('saved leaderboard entries reload from persistent storage and reset to an empty browser store', () => {
+    const storage = memoryStorage();
+    const adapter = createLeaderboardStorageAdapter({
+      storage,
+      now: nextDate(['2026-05-06T15:00:00.000Z', '2026-05-06T16:00:00.000Z']),
+    });
+
+    adapter.saveFinishedGame({ score: 700, lines: 5, level: 2 });
+    adapter.saveFinishedGame({ score: 1200, lines: 3, level: 3 });
+
+    const reloaded = createLeaderboardStorageAdapter({ storage }).loadLeaderboard();
+
+    expect(reloaded.mode).toBe('persistent');
+    expect(reloaded.entries).toEqual([
+      entry(1200, 3, '2026-05-06T16:00:00.000Z', 3),
+      entry(700, 5, '2026-05-06T15:00:00.000Z', 2),
+    ]);
+    expect(reloaded.highScore).toMatchObject({
+      score: 1200,
+      lines: 3,
+      level: 3,
+    });
+
+    const cleared = createLeaderboardStorageAdapter({ storage }).clearLeaderboard();
+    const afterResetReload = createLeaderboardStorageAdapter({ storage }).loadLeaderboard();
+
+    expect(cleared.entries).toEqual([]);
+    expect(cleared.highScore).toBeNull();
+    expect(afterResetReload.entries).toEqual([]);
+    expect(afterResetReload.highScore).toBeNull();
+    expect(storage.getItem(LEADERBOARD_KEY)).toBeNull();
+    expect(storage.getItem(HIGH_SCORE_KEY)).toBeNull();
+  });
+
   test('keeps the original high score after a lower save and updates it after a higher save', () => {
     const storage = memoryStorage();
     const adapter = createLeaderboardStorageAdapter({

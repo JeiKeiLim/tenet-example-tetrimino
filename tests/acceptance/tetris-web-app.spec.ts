@@ -148,6 +148,18 @@ test('game over saves a top-10 local leaderboard entry and survives reload', asy
   await expect(
     page.getByTestId('leaderboard').locator('[data-testid="leaderboard-entry"]').first(),
   ).toContainText(firstScore.replace(/\s+/g, ' ').trim().split(' ').at(-1) ?? '');
+
+  page.once('dialog', async (dialog) => {
+    expect(dialog.message()).toContain('Clear local leaderboard');
+    await dialog.accept();
+  });
+  await page.getByTestId('leaderboard-reset').click();
+  await expect(page.getByTestId('leaderboard-entry')).toHaveCount(0);
+  await expect(page.getByTestId('leaderboard')).toContainText('No scores yet');
+
+  await page.reload();
+  await expect(page.getByTestId('leaderboard-entry')).toHaveCount(0);
+  await expect(page.getByTestId('leaderboard')).toContainText('No scores yet');
 });
 
 test('configured host and port are used by the running acceptance server', async ({

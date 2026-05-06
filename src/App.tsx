@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Trash2, Volume2, VolumeX } from 'lucide-react';
 
 import {
   createGeneratedAudioAdapter,
@@ -8,6 +9,7 @@ import {
   type GeneratedAudioStatus,
   type KeyboardAction,
   type LeaderboardEntry,
+  type ScoreRecord,
   type StorageMode,
 } from './browser';
 import {
@@ -234,6 +236,7 @@ export default function App() {
   const [leaderboard, setLeaderboard] = useState<readonly LeaderboardEntry[]>(
     initialLeaderboardState.entries,
   );
+  const [highScore, setHighScore] = useState<ScoreRecord | null>(initialLeaderboardState.highScore);
   const gameRef = useRef(game);
   const heldInputsRef = useRef(new Map<string, HeldInput>());
   const lastFrameAtRef = useRef<number | null>(null);
@@ -302,6 +305,23 @@ export default function App() {
     syncAudioStatus();
   }, [audioAdapter, syncAudioStatus]);
 
+  const clearLeaderboard = useCallback(() => {
+    if (leaderboard.length === 0 && highScore === null) {
+      return;
+    }
+
+    const confirmed = window.confirm('Clear local leaderboard and high score?');
+
+    if (!confirmed) {
+      return;
+    }
+
+    const nextState = storageAdapter.clearLeaderboard();
+    setStorageStatus(formatStorageMode(nextState.mode));
+    setLeaderboard(nextState.entries);
+    setHighScore(nextState.highScore);
+  }, [highScore, leaderboard.length, storageAdapter]);
+
   const collectHeldInputCommands = useCallback((timestamp: number): GameCommand[] => {
     const commands: GameCommand[] = [];
 
@@ -353,6 +373,7 @@ export default function App() {
     const nextState = storageAdapter.saveFinishedGame(game.finalResult);
     setStorageStatus(formatStorageMode(nextState.mode));
     setLeaderboard(nextState.entries);
+    setHighScore(nextState.highScore);
   }, [game.finalResult, game.status, storageAdapter]);
 
   useEffect(() => {
@@ -477,6 +498,7 @@ export default function App() {
       <section className="game-layout" aria-label="Tetris app shell">
         <aside className="panel panel--left" aria-label="Stats and hold">
           <Metric testId="score" label="Score" value={game.score} />
+          <Metric testId="high-score" label="Best" value={highScore?.score ?? 0} />
           <Metric testId="level" label="Level" value={game.level} />
           <Metric testId="lines" label="Lines" value={game.lines} />
           <section className="mini-panel" data-testid="hold-piece" aria-label="Held piece">
@@ -536,7 +558,24 @@ export default function App() {
           </section>
 
           <section className="controls" aria-label="Keyboard controls">
-            <span>Controls</span>
+            <div className="section-heading">
+              <span>Controls</span>
+              <button
+                aria-label={audioStatus === 'muted' ? 'Unmute audio' : 'Mute audio'}
+                aria-pressed={audioStatus === 'muted'}
+                className="icon-button audio-toggle"
+                data-testid="audio-toggle"
+                onClick={toggleMute}
+                type="button"
+              >
+                {audioStatus === 'muted' ? (
+                  <VolumeX aria-hidden="true" />
+                ) : (
+                  <Volume2 aria-hidden="true" />
+                )}
+                <span>{audioStatus === 'muted' ? 'Unmute' : 'Mute'}</span>
+              </button>
+            </div>
             <div className="control-grid">
               <kbd>A</kbd>
               <kbd>D</kbd>
@@ -553,7 +592,20 @@ export default function App() {
           <section className="leaderboard" data-testid="leaderboard" aria-label="Local leaderboard">
             <div className="section-heading">
               <span>Leaderboard</span>
-              <small>Local top 10</small>
+              <div className="section-heading__actions">
+                <small>Local top 10</small>
+                <button
+                  aria-label="Reset leaderboard"
+                  className="icon-button leaderboard-reset"
+                  data-testid="leaderboard-reset"
+                  disabled={leaderboard.length === 0 && highScore === null}
+                  onClick={clearLeaderboard}
+                  type="button"
+                >
+                  <Trash2 aria-hidden="true" />
+                  <span>Reset</span>
+                </button>
+              </div>
             </div>
             {leaderboard.length > 0 ? (
               <ol>

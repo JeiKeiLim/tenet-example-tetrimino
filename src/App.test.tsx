@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import App from './App';
+import { HIGH_SCORE_KEY, LEADERBOARD_KEY } from './browser';
 import { BOARD_HEIGHT, getGravityIntervalMs, LOCK_DELAY_MS } from './game';
 import { readShellOptionsFromSearch } from './shellOptions';
 
@@ -58,6 +59,7 @@ describe('App game UI', () => {
   afterEach(() => {
     cleanup();
     frameCallbacks.clear();
+    vi.restoreAllMocks();
   });
 
   test('renders the arcade layout with stable board, stats, hold, next queue, controls, and leaderboard regions', () => {
@@ -334,10 +336,12 @@ describe('App game UI', () => {
     expect(leaderboardEntries()[0]?.textContent).toContain('YOU');
     expect(leaderboardEntries()[0]?.textContent).toContain('L1 / 0 lines');
     expect(leaderboardEntries()[0]?.textContent).toContain('0');
+    expect(readPersistedLeaderboardEntries()).toHaveLength(1);
 
     pressKey('KeyA');
     pressKey('Space');
     await waitFor(() => expect(leaderboardEntries()).toHaveLength(1));
+    expect(readPersistedLeaderboardEntries()).toHaveLength(1);
 
     cleanup();
     window.history.pushState({}, '', '/');
@@ -346,6 +350,40 @@ describe('App game UI', () => {
     await waitFor(() => expect(leaderboardEntries()).toHaveLength(1));
     expect(leaderboardEntries()[0]?.textContent).toContain('YOU');
     expect(leaderboardEntries()[0]?.textContent).toContain('L1 / 0 lines');
+    expect(readPersistedLeaderboardEntries()).toHaveLength(1);
+  });
+
+  test('reset leaderboard asks for confirmation, clears visible scores, and reloads empty', async () => {
+    seedPersistedScore(750, 9, 3, '2026-05-06T17:00:00.000Z');
+    render(<App />);
+
+    expect(screen.getByTestId('leaderboard').textContent).toContain('YOU');
+    expect(screen.getByTestId('leaderboard').textContent).toContain('750');
+    expect(screen.getByTestId('high-score').textContent).toContain('750');
+
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+
+    fireEvent.click(screen.getByTestId('leaderboard-reset'));
+
+    expect(confirm).toHaveBeenCalledWith('Clear local leaderboard and high score?');
+    expect(screen.getByTestId('leaderboard').textContent).toContain('750');
+    expect(screen.getByTestId('high-score').textContent).toContain('750');
+    expect(readPersistedLeaderboardEntries()).toHaveLength(1);
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByTestId('leaderboard-reset'));
+
+    await waitFor(() => expect(leaderboardEntries()).toHaveLength(0));
+    expect(screen.getByTestId('leaderboard').textContent).toContain('No scores yet');
+    expect(screen.getByTestId('high-score').textContent).toContain('0');
+    expect(storageValues.get(LEADERBOARD_KEY)).toBeUndefined();
+    expect(storageValues.get(HIGH_SCORE_KEY)).toBeUndefined();
+
+    cleanup();
+    render(<App />);
+
+    expect(screen.getByTestId('leaderboard').textContent).toContain('No scores yet');
+    expect(screen.getByTestId('high-score').textContent).toContain('0');
   });
 
   test('blocked storage and audio hooks degrade visibly in test mode without blocking game over flow', async () => {
@@ -359,6 +397,42 @@ describe('App game UI', () => {
     expect(screen.getByTestId('storage-status').textContent).toContain('session memory');
     expect(screen.getByTestId('game-state').textContent).toContain('game over');
     await waitFor(() => expect(screen.getByTestId('leaderboard').textContent).toContain('YOU'));
+  });
+
+  test('audio mute button toggles visible sound status without changing gameplay state', () => {
+    render(<App />);
+
+    expect(screen.getByTestId('audio-status').textContent).toContain('ready');
+
+    fireEvent.click(screen.getByTestId('audio-toggle'));
+    expect(screen.getByTestId('audio-status').textContent).toContain('muted');
+
+    pressKey('KeyR');
+    pressKey('KeyA');
+
+    expect(screen.getByTestId('game-state').textContent).toContain('playing');
+    expect(activeCells()).toHaveLength(4);
+    expect(screen.getByTestId('audio-status').textContent).toContain('muted');
+
+    fireEvent.click(screen.getByTestId('audio-toggle'));
+    expect(screen.getByTestId('audio-status').textContent).toContain('ready');
+  });
+
+  test('audio resume failure disables sound while gameplay continues', async () => {
+    Object.defineProperty(window, 'AudioContext', {
+      configurable: true,
+      value: SuspendedRejectingAudioContext,
+    });
+    render(<App />);
+
+    pressKey('KeyR');
+    pressKey('KeyA');
+
+    await waitFor(() =>
+      expect(screen.getByTestId('audio-status').textContent).toContain('disabled'),
+    );
+    expect(screen.getByTestId('game-state').textContent).toContain('playing');
+    expect(activeCells()).toHaveLength(4);
   });
 
   test('query hook controls are ignored outside test mode unless VITE_E2E explicitly enables them', () => {
@@ -530,6 +604,36 @@ function leaderboardEntries(): HTMLElement[] {
   return screen.queryAllByTestId('leaderboard-entry');
 }
 
+function seedPersistedScore(
+  score: number,
+  lines: number,
+  level: number,
+  completedAt: string,
+): void {
+  const record = {
+    name: 'YOU',
+    score,
+    lines,
+    level,
+    completedAt,
+  };
+
+  storageValues.set(LEADERBOARD_KEY, JSON.stringify({ entries: [record] }));
+  storageValues.set(HIGH_SCORE_KEY, JSON.stringify(record));
+}
+
+function readPersistedLeaderboardEntries(): readonly unknown[] {
+  const payload = storageValues.get(LEADERBOARD_KEY);
+
+  if (payload === undefined) {
+    return [];
+  }
+
+  const parsed = JSON.parse(payload) as { readonly entries?: readonly unknown[] };
+
+  return parsed.entries ?? [];
+}
+
 function coordinates(cells: readonly BoardCellSnapshot[]): Array<{ x: number; y: number }> {
   return cells.map((cell) => ({ x: cell.x, y: cell.y }));
 }
@@ -686,5 +790,23 @@ class TestAudioContext {
       connect: () => undefined,
       disconnect: () => undefined,
     } as unknown as GainNode;
+  }
+}
+
+class SuspendedRejectingAudioContext {
+  readonly state: AudioContextState = 'suspended';
+  readonly currentTime = 0;
+  readonly destination = {} as AudioDestinationNode;
+
+  resume(): Promise<void> {
+    return Promise.reject(new Error('audio resume blocked'));
+  }
+
+  createOscillator(): OscillatorNode {
+    throw new Error('resume should fail before tone generation');
+  }
+
+  createGain(): GainNode {
+    throw new Error('resume should fail before gain generation');
   }
 }

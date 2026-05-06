@@ -30,6 +30,14 @@ kbd {
   font: inherit;
 }
 
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
 .app-shell {
   width: min(1180px, calc(100vw - 32px));
   min-height: 100vh;
@@ -352,6 +360,48 @@ kbd {
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
+}
+
+.section-heading__actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 6px 9px;
+  border: 1px solid #344255;
+  border-radius: 6px;
+  background: #0f131a;
+  color: #f7fbff;
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.icon-button:hover:not(:disabled),
+.icon-button:focus-visible {
+  border-color: #2ed3e6;
+}
+
+.icon-button:focus-visible {
+  outline: 2px solid #2ed3e6;
+  outline-offset: 2px;
+}
+
+.icon-button:disabled {
+  opacity: 0.45;
+}
+
+.icon-button svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
 }
 
 .section-heading small {
