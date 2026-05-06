@@ -2,8 +2,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import App from './App';
+import { LEADERBOARD_KEY } from './browser';
 
-const leaderboardKey = 'tetris.leaderboard.v1';
 let storageValues: Map<string, string>;
 
 describe('App shell', () => {
@@ -19,6 +19,10 @@ describe('App shell', () => {
         removeItem: (key: string) => storageValues.delete(key),
         setItem: (key: string, value: string) => storageValues.set(key, value),
       },
+    });
+    Object.defineProperty(window, 'AudioContext', {
+      configurable: true,
+      value: TestAudioContext,
     });
   });
 
@@ -100,7 +104,7 @@ describe('App shell', () => {
 
   test('loads persisted leaderboard data sorted by score, lines, and recency', () => {
     storageValues.set(
-      leaderboardKey,
+      LEADERBOARD_KEY,
       JSON.stringify({
         entries: [
           { name: 'YOU', score: 100, lines: 2, level: 1, completedAt: '2026-05-06T08:00:00.000Z' },
@@ -125,7 +129,7 @@ describe('App shell', () => {
     fireEvent.keyDown(window, { code: 'KeyM' });
     fireEvent.keyDown(window, { code: 'KeyR' });
 
-    expect(screen.getByTestId('audio-status').textContent).toContain('disabled');
+    expect(screen.getByTestId('audio-status').textContent).toMatch(/disabled|unavailable/);
     expect(screen.getByTestId('storage-status').textContent).toContain('session memory');
     expect(screen.getByTestId('leaderboard').textContent).toContain('YOU');
   });
@@ -152,3 +156,39 @@ describe('App shell', () => {
     expect(screen.getByTestId('leaderboard').textContent).toContain('YOU');
   });
 });
+
+class TestAudioContext {
+  readonly state: AudioContextState = 'running';
+  readonly currentTime = 0;
+  readonly destination = {} as AudioDestinationNode;
+
+  resume(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  createOscillator(): OscillatorNode {
+    return {
+      type: 'sine',
+      frequency: {
+        setValueAtTime: () => undefined,
+      } as unknown as AudioParam,
+      connect: () => undefined,
+      disconnect: () => undefined,
+      start: () => undefined,
+      stop: () => undefined,
+      addEventListener: () => undefined,
+    } as unknown as OscillatorNode;
+  }
+
+  createGain(): GainNode {
+    return {
+      gain: {
+        cancelScheduledValues: () => undefined,
+        setValueAtTime: () => undefined,
+        exponentialRampToValueAtTime: () => undefined,
+      } as unknown as AudioParam,
+      connect: () => undefined,
+      disconnect: () => undefined,
+    } as unknown as GainNode;
+  }
+}

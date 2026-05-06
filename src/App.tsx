@@ -1,21 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import {
+  createGeneratedAudioAdapter,
+  createLeaderboardStorageAdapter,
+  mapKeyboardEvent,
+  type GeneratedAudioStatus,
+  type LeaderboardEntry,
+  type StorageMode,
+} from './browser';
+
 const BOARD_COLUMNS = 10;
 const BOARD_ROWS = 20;
 const BOARD_CELLS = BOARD_COLUMNS * BOARD_ROWS;
-const LEADERBOARD_KEY = 'tetris.leaderboard.v1';
 
 type GameStatus = 'ready' | 'playing' | 'paused' | 'game over';
-type AudioStatus = 'ready' | 'muted' | 'disabled';
 type StorageStatus = 'persistent' | 'session memory';
-
-interface LeaderboardEntry {
-  name: 'YOU';
-  score: number;
-  lines: number;
-  level: number;
-  completedAt: string;
-}
 
 interface ShellOptions {
   seed: string;
@@ -33,90 +32,59 @@ function readShellOptions(): ShellOptions {
   };
 }
 
-function sortLeaderboard(entries: LeaderboardEntry[]): LeaderboardEntry[] {
-  return [...entries]
-    .sort((first, second) => {
-      if (second.score !== first.score) {
-        return second.score - first.score;
-      }
-
-      if (second.lines !== first.lines) {
-        return second.lines - first.lines;
-      }
-
-      return Date.parse(second.completedAt) - Date.parse(first.completedAt);
-    })
-    .slice(0, 10);
-}
-
-function loadLeaderboard(storageBlocked: boolean): LeaderboardEntry[] {
-  if (storageBlocked) {
-    return [];
-  }
-
-  try {
-    const storedValue = window.localStorage.getItem(LEADERBOARD_KEY);
-    const parsed = storedValue
-      ? (JSON.parse(storedValue) as { entries?: LeaderboardEntry[] })
-      : null;
-
-    return Array.isArray(parsed?.entries) ? sortLeaderboard(parsed.entries) : [];
-  } catch {
-    return [];
-  }
-}
-
-function persistLeaderboard(entries: LeaderboardEntry[], storageBlocked: boolean): StorageStatus {
-  if (storageBlocked) {
-    return 'session memory';
-  }
-
-  try {
-    window.localStorage.setItem(LEADERBOARD_KEY, JSON.stringify({ entries }));
-    return 'persistent';
-  } catch {
-    return 'session memory';
-  }
-}
-
-function createFinishedEntry(score: number, lines: number, level: number): LeaderboardEntry {
-  return {
-    name: 'YOU',
-    score,
-    lines,
-    level,
-    completedAt: new Date().toISOString(),
-  };
+function formatStorageMode(mode: StorageMode): StorageStatus {
+  return mode === 'persistent' ? 'persistent' : 'session memory';
 }
 
 export default function App() {
   const options = useMemo(() => readShellOptions(), []);
+  const storageAdapter = useMemo(
+    () => createLeaderboardStorageAdapter({ forceMemory: options.storageBlocked }),
+    [options.storageBlocked],
+  );
+  const audioAdapter = useMemo(
+    () => createGeneratedAudioAdapter({ forceUnavailable: options.audioBlocked }),
+    [options.audioBlocked],
+  );
+  const initialLeaderboardState = useMemo(() => storageAdapter.loadLeaderboard(), [storageAdapter]);
   const [gameStatus, setGameStatus] = useState<GameStatus>('ready');
   const [score, setScore] = useState(0);
   const [lines, setLines] = useState(0);
   const [level, setLevel] = useState(1);
   const [holdPiece, setHoldPiece] = useState('None');
-  const [audioStatus, setAudioStatus] = useState<AudioStatus>(
-    options.audioBlocked ? 'disabled' : 'ready',
+  const [audioStatus, setAudioStatus] = useState<GeneratedAudioStatus>(() =>
+    audioAdapter.getStatus(),
   );
   const [storageStatus, setStorageStatus] = useState<StorageStatus>(
-    options.storageBlocked ? 'session memory' : 'persistent',
+    formatStorageMode(initialLeaderboardState.mode),
   );
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() =>
-    loadLeaderboard(options.storageBlocked),
+  const [leaderboard, setLeaderboard] = useState<readonly LeaderboardEntry[]>(
+    initialLeaderboardState.entries,
   );
 
   const publicAppUrl = import.meta.env.VITE_PUBLIC_APP_URL;
 
-  const saveResult = useCallback(
-    (entry: LeaderboardEntry) => {
-      setLeaderboard((currentEntries) => {
-        const nextEntries = sortLeaderboard([...currentEntries, entry]);
-        setStorageStatus(persistLeaderboard(nextEntries, options.storageBlocked));
-        return nextEntries;
-      });
+  const syncAudioStatus = useCallback(() => {
+    setAudioStatus(audioAdapter.getStatus());
+  }, [audioAdapter]);
+
+  const playAudio = useCallback(
+    (eventName: Parameters<typeof audioAdapter.play>[0]) => {
+      const updateStatus = () => setAudioStatus(audioAdapter.getStatus());
+
+      void audioAdapter.play(eventName).then(updateStatus, updateStatus);
+      syncAudioStatus();
     },
-    [options.storageBlocked],
+    [audioAdapter, syncAudioStatus],
+  );
+
+  const saveResult = useCallback(
+    (result: { score: number; lines: number; level: number }) => {
+      const nextState = storageAdapter.saveFinishedGame(result);
+      setStorageStatus(formatStorageMode(nextState.mode));
+      setLeaderboard(nextState.entries);
+    },
+    [storageAdapter],
   );
 
   const restart = useCallback(() => {
@@ -126,15 +94,17 @@ export default function App() {
     setHoldPiece('None');
 
     if (options.seed === 'blocked-spawn-demo') {
-      const entry = createFinishedEntry(40, 0, 1);
-      setScore(entry.score);
+      const result = { score: 40, lines: 0, level: 1 };
+      setScore(result.score);
       setGameStatus('game over');
-      saveResult(entry);
+      saveResult(result);
+      playAudio('gameOver');
       return;
     }
 
     setGameStatus('playing');
-  }, [options.seed, saveResult]);
+    playAudio('resume');
+  }, [options.seed, playAudio, saveResult]);
 
   const hardDrop = useCallback(() => {
     if (options.seed === 'line-clear-demo') {
@@ -144,55 +114,50 @@ export default function App() {
         setLevel(Math.floor(nextLines / 10) + 1);
         return nextLines;
       });
+      playAudio('lineClear');
       return;
     }
 
     setScore((currentScore) => currentScore + 24);
-  }, [options.seed]);
+    playAudio('hardDrop');
+  }, [options.seed, playAudio]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const handledCodes = new Set([
-        'KeyA',
-        'KeyD',
-        'KeyS',
-        'KeyW',
-        'KeyH',
-        'KeyP',
-        'KeyM',
-        'KeyR',
-        'Space',
-      ]);
+      const input = mapKeyboardEvent(event);
 
-      if (!handledCodes.has(event.code)) {
+      if (input === null) {
         return;
       }
 
-      event.preventDefault();
+      if (input.preventDefault) {
+        event.preventDefault();
+      }
 
-      if (event.code === 'KeyM') {
-        setAudioStatus((currentStatus) => {
-          if (currentStatus === 'disabled') {
-            return 'disabled';
-          }
-
-          return currentStatus === 'muted' ? 'ready' : 'muted';
-        });
+      if (input.action === 'toggleMute') {
+        audioAdapter.setMuted(audioAdapter.getStatus() !== 'muted');
+        syncAudioStatus();
         return;
       }
 
-      if (event.code === 'KeyR') {
+      if (input.action === 'restart') {
         restart();
         return;
       }
 
-      if (event.code === 'KeyP') {
+      if (input.action === 'togglePause') {
         setGameStatus((currentStatus) => {
           if (currentStatus === 'playing') {
+            playAudio('pause');
             return 'paused';
           }
 
-          return currentStatus === 'paused' ? 'playing' : currentStatus;
+          if (currentStatus === 'paused') {
+            playAudio('resume');
+            return 'playing';
+          }
+
+          return currentStatus;
         });
         return;
       }
@@ -201,22 +166,32 @@ export default function App() {
         return;
       }
 
-      if (event.code === 'KeyH') {
-        setHoldPiece('T');
+      if (input.action === 'moveLeft' || input.action === 'moveRight') {
+        playAudio('move');
       }
 
-      if (event.code === 'Space') {
+      if (input.action === 'rotateClockwise') {
+        playAudio('rotate');
+      }
+
+      if (input.action === 'hold') {
+        setHoldPiece('T');
+        playAudio('hold');
+      }
+
+      if (input.action === 'hardDrop') {
         hardDrop();
       }
 
-      if (event.code === 'KeyS') {
+      if (input.action === 'softDrop') {
         setScore((currentScore) => currentScore + 1);
+        playAudio('softDrop');
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [gameStatus, hardDrop, restart]);
+  }, [audioAdapter, gameStatus, hardDrop, playAudio, restart, syncAudioStatus]);
 
   const boardCells = Array.from({ length: BOARD_CELLS }, (_, index) => {
     const isSeededFloor =
